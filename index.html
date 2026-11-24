@@ -608,7 +608,7 @@ function renderChart(rows) {
 }
 
 /* ---------- Lasting ---------- */
-let loadId = 0;
+let loadId = 0, manualRefresh = false;
 async function load() {
   if (!place) return;
   const my = ++loadId;
@@ -627,15 +627,16 @@ async function load() {
   if (my !== loadId) return;
   data = fresh; status = st; lastLoad = Date.now();
   refresh.classList.remove("spin");
+  if (manualRefresh) { manualRefresh = false; showNotice("Oppdatert kl " + hh(lastLoad)); setTimeout(() => { if ($("notice").textContent.startsWith("Oppdatert")) showNotice(""); }, 2500); }
   render();
 }
 
-function setPlace(p, { reload = true } = {}) {
+function setPlace(p, { reload = true, force = false } = {}) {
   const moved = !place || Math.abs(place.lat - p.lat) > 0.01 || Math.abs(place.lon - p.lon) > 0.01;
   place = p; store.set("snitt.place", p);
   if (moved) { data = {}; status = {}; $("now").innerHTML = `<div class="loading">Henter varsler fra alle leverandørene …</div>`; }
   renderPlace();
-  if (reload && (moved || Date.now() - lastLoad > 10 * 60e3)) load();
+  if (reload && (force || moved || Date.now() - lastLoad > 10 * 60e3)) load();
 }
 
 function locate(userAsked) {
@@ -646,7 +647,7 @@ function locate(userAsked) {
     btn.classList.remove("spin"); showNotice("");
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
     const known = place && place.gps && Math.abs(place.lat - lat) < 0.01 && Math.abs(place.lon - lon) < 0.01;
-    setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true });
+    setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true }, { force: userAsked });
     const nm = await placeName(lat, lon);
     if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
   }, err => {
@@ -656,12 +657,13 @@ function locate(userAsked) {
       : "Fant ikke posisjonen din akkurat nå. Viser " + (place ? place.name : "Oslo") + ".";
     if (userAsked || !place || err.code !== 1) showNotice(msg, err.code === 1);
     if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 });
+    else if (userAsked) load();
   }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60e3 });
 }
 
 /* ---------- Knapper ---------- */
 $("geoBtn").addEventListener("click", () => locate(true));
-$("refreshBtn").addEventListener("click", () => { place && place.gps ? locate(true) : load(); });
+$("refreshBtn").addEventListener("click", () => { manualRefresh = true; $("refreshBtn").classList.add("spin"); place && place.gps ? locate(true) : load(); });
 $("searchBtn").addEventListener("click", () => {
   const p = $("searchPanel"); p.hidden = !p.hidden;
   $("searchBtn").setAttribute("aria-expanded", String(!p.hidden));
