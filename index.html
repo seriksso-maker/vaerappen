@@ -164,6 +164,12 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .day .t { font-family: var(--display); font-weight: 700; text-align: right; }
 
 /* Kilder */
+.srcbox summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; min-height: 32px; }
+.srcbox summary::-webkit-details-marker { display: none; }
+.srcbox summary > span { display: grid; gap: 2px; }
+.srcbox .chev { width: 22px; height: 22px; color: var(--muted); flex: none; }
+.srcbox[open] .chev { transform: rotate(180deg); }
+.srcbox:not([open]) { gap: 0; }
 .src { display: grid; grid-template-columns: 28px 1fr auto auto; align-items: center; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .src:first-child { border-top: 0; padding-top: 0; }
 .src input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
@@ -245,13 +251,14 @@ footer a { color: var(--accent); }
     <div class="days" id="days"></div>
   </section>
 
-  <section class="card">
-    <div>
-      <h2>Hver leverandør, neste time</h2>
-      <div class="muted small">Huk av for å ta med i snittet</div>
-    </div>
+  <details class="card srcbox" id="srcBox">
+    <summary>
+      <span><h2>Leverandører</h2><span class="muted small" id="srcSummary">8 kilder i snittet</span></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div class="muted small">Neste time fra hver kilde. Huk av for å ta med i snittet.</div>
     <div id="srcList"></div>
-  </section>
+  </details>
 
   <footer>
     <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
@@ -512,6 +519,8 @@ function renderSources(t0, now) {
       <span class="ov">${f1(now.wind && now.wind.avg)} m/s<br>${f1(now.precip && now.precip.avg)} mm</span></div>`;
   }
   $("srcList").innerHTML = html;
+  const nOn = active().length, nOk = SOURCES.filter(s => data[s.id]).length;
+  $("srcSummary").textContent = nOn + " av " + SOURCES.length + " kilder i snittet" + (nOk < SOURCES.length && SOURCES.some(s => status[s.id]) ? " · " + (SOURCES.length - nOk) + " svarte ikke" : "");
   $("srcList").querySelectorAll("input[type=checkbox]").forEach(cb => cb.addEventListener("change", () => {
     cb.checked ? disabled.delete(cb.dataset.id) : disabled.add(cb.dataset.id);
     store.set("snitt.disabled", [...disabled]);
