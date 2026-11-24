@@ -1,6 +1,6 @@
 // Holder selve appen i hurtigbuffer så den starter raskt og uten nett.
 // Værdata hentes alltid fra nettet og lagres ikke her.
-const CACHE = "sjekkvaeret-v10";
+const CACHE = "sjekkvaeret-v11";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
@@ -12,11 +12,11 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  // Nett først, så nye versjoner kommer med en gang; buffer hvis nettet er borte.
+  // Nett først, forbi nettleserens egen buffer, så en ny versjon kommer med en gang.
+  // Hurtigbufferen brukes bare når nettet er borte.
   e.respondWith(
-    fetch(e.request).then(res => {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+    fetch(url.href, { cache: "no-cache" }).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
       return res;
     }).catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
   );
