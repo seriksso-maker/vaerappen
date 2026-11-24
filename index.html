@@ -511,14 +511,14 @@ function ptype(precip, snow) {
 function renderSnow(t0, now, days) {
   const s24 = windowAgg(t0, t0 + 24 * H, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
   const vals = active().map(s => valueAt(s, t0));
-  const depth = aggregate(vals, "depth"), fl = aggregate(vals, "fl");
+  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { fl: Math.max(0, v.fl) } : null), "fl");
   const stat = (label, v, unit, sub) => `<div><div class="lbl">${label}</div><div class="v">${v}<small>${unit}</small></div><div class="range">${sub}</div></div>`;
   const rng = (a, unit, dec) => a ? (a.n > 1 && Math.round(a.max * 10) !== Math.round(a.min * 10) ? (dec ? f1(a.min) + "–" + f1(a.max) : f0(a.min) + "–" + f0(a.max)) + " " + unit + " · " : "") + a.n + (a.n === 1 ? " kilde" : " kilder") : "Ingen data";
   $("snowStats").innerHTML =
     stat("Snøfall neste 24 t", s24 ? f1(s24.avg) : "–", "cm", rng(s24, "cm", true)) +
     stat("Snøfall neste 7 døgn", s7 ? f1(s7.avg) : "–", "cm", rng(s7, "cm", true)) +
     stat("Snødybde nå (modell)", depth ? f0(depth.avg) : "–", "cm", rng(depth, "cm")) +
-    stat("Nullgradersgrense", fl ? f0(Math.max(0, Math.round(fl.avg / 10) * 10)) : "–", "moh.", fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken · " : "") + rng(fl, "m") : "Ingen data");
+    stat("Nullgradersgrense", fl ? f0(Math.round(fl.avg / 10) * 10) : "–", "moh.", fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken · " : "") + rng(fl, "m") : "Ingen data");
   const today = new Date().toDateString();
   const any = days.some(d => d.snow && d.snow.avg >= 0.1);
   $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
