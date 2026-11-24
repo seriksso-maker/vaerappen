@@ -781,11 +781,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { place && !place.gps ? load() : locate(false); }
 });
 
-/* ---------- Oppstartsbilde i 3 sekunder ---------- */
+/* ---------- Oppstartsbilde i 5 sekunder ---------- */
 setTimeout(() => {
   const sp = $("splash"); sp.classList.add("gone");
   setTimeout(() => sp.remove(), 600);
-}, 3000);
+}, 5000);
 
 /* ---------- Oppstart: vis sist brukte sted straks, og finn posisjonen ---------- */
 if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
