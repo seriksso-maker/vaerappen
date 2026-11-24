@@ -503,7 +503,9 @@ function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.text
 function renderPlace() {
   if (!place) return;
   $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
-  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") : (place.detail || "") + (geoFailed ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
+  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon")
+    : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
+    : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
   $("geoBtn").classList.toggle("on", !!place.gps);
 }
 
@@ -713,8 +715,22 @@ function locationHelp() {
 }
 
 let geoFailed = false;
+/* Når GPS ikke virker: omtrentlig sted ut fra nettverket (IP). Kan bomme med mange mil på mobilnett. */
+async function ipFallback(userAsked) {
+  if (place && place.manual && !userAsked) { renderPlace(); return; }
+  try {
+    const j = await getJSON("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=nb");
+    if (typeof j.latitude === "number" && typeof j.longitude === "number") {
+      const name = j.city || j.locality || j.principalSubdivision || "Omtrentlig sted";
+      setPlace({ name, detail: j.principalSubdivision && j.principalSubdivision !== name ? j.principalSubdivision : "", lat: j.latitude, lon: j.longitude, gps: false, approx: true }, { force: userAsked });
+      return;
+    }
+  } catch {}
+  if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 });
+  else { renderPlace(); if (userAsked) load(); }
+}
 function locate(userAsked, retry) {
-  if (!navigator.geolocation) { showNotice("Nettleseren gir ikke posisjon. Søk etter stedet i stedet.", true); if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 }); return; }
+  if (!navigator.geolocation) { geoFailed = true; showNotice("Nettleseren gir ikke posisjon. Viser omtrentlig sted ut fra nettverket.", true); ipFallback(userAsked); return; }
   if (!window.isSecureContext) { showNotice("Posisjon virker bare når appen åpnes fra https://seriksso-maker.github.io/vaerappen/.", true); }
   const btn = $("geoBtn"); btn.classList.add("spin");
   if (!place || place.gps) $("placeSub").textContent = "Finner posisjonen din …";
@@ -729,10 +745,9 @@ function locate(userAsked, retry) {
     // Tidsavbrudd eller ingen posisjon: prøv én gang til med GPS, som kan ta litt lenger tid.
     if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
     btn.classList.remove("spin"); geoFailed = true;
-    if (err.code === 1) showNotice("Appen får ikke se posisjonen din. " + locationHelp(), true);
-    else showNotice("Telefonen fant ikke posisjonen din. Sjekk at Posisjon/Stedstjenester er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
-    if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 });
-    else { renderPlace(); if (userAsked) load(); }
+    if (err.code === 1) showNotice("Appen får ikke se posisjonen din, så den viser et omtrentlig sted ut fra nettverket. " + locationHelp(), true);
+    else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
+    ipFallback(userAsked);
   }, retry ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60e3 });
 }
 
@@ -789,7 +804,7 @@ $("searchForm").addEventListener("submit", async ev => {
     $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
       const r = res[+b.dataset.i];
       closeSearch(); showNotice("");
-      setPlace({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude, gps: false });
+      setPlace({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude, gps: false, manual: true });
     }));
   } catch (e) {
     $("results").innerHTML = `<span class="muted small">Stedsøket svarte ikke (${esc(e.message)}). Sjekk nettet og prøv igjen.</span>`;
