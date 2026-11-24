@@ -453,7 +453,7 @@ function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.text
 function renderPlace() {
   if (!place) return;
   $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
-  $("placeSub").textContent = place.detail || (place.gps ? "Din posisjon" : "");
+  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") : (place.detail || "") + (geoFailed ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
   $("geoBtn").classList.toggle("on", !!place.gps);
 }
 
@@ -655,26 +655,35 @@ function setPlace(p, { reload = true, force = false } = {}) {
   if (reload && (force || moved || Date.now() - lastLoad > 10 * 60e3)) load();
 }
 
-function locate(userAsked) {
-  if (!navigator.geolocation) { if (userAsked) showNotice("Telefonen gir ikke posisjon til nettleseren. Søk etter stedet i stedet.", true); return; }
+function locationHelp() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return "På iPhone: Innstillinger → Personvern og sikkerhet → Stedstjenester. Slå på Stedstjenester, åpne «Safari-nettsteder» og velg «Ved bruk av appen». Åpne appen på nytt og trykk på posisjonsknappen.";
+  if (/Android/.test(ua)) return "På Android: 1) Slå på Posisjon i hurtiginnstillingene. 2) Innstillinger → Apper → Chrome → Tillatelser → Posisjon → Tillat. 3) I Chrome: ⋮ → Innstillinger → Nettstedsinnstillinger → Posisjon, og sjekk at seriksso-maker.github.io ikke er blokkert. Trykk så på posisjonsknappen.";
+  return "Tillat posisjon for denne siden i nettleseren, og trykk på posisjonsknappen.";
+}
+
+let geoFailed = false;
+function locate(userAsked, retry) {
+  if (!navigator.geolocation) { showNotice("Nettleseren gir ikke posisjon. Søk etter stedet i stedet.", true); if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 }); return; }
+  if (!window.isSecureContext) { showNotice("Posisjon virker bare når appen åpnes fra https://seriksso-maker.github.io/vaerappen/.", true); }
   const btn = $("geoBtn"); btn.classList.add("spin");
-  if (!place) $("placeSub").textContent = "Finner posisjonen din …";
+  if (!place || place.gps) $("placeSub").textContent = "Finner posisjonen din …";
   navigator.geolocation.getCurrentPosition(async pos => {
-    btn.classList.remove("spin"); showNotice("");
+    btn.classList.remove("spin"); showNotice(""); geoFailed = false;
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
     const known = place && place.gps && Math.abs(place.lat - lat) < 0.01 && Math.abs(place.lon - lon) < 0.01;
     setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true }, { force: userAsked });
     const nm = await placeName(lat, lon);
     if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
   }, err => {
-    btn.classList.remove("spin");
-    const msg = err.code === 1
-      ? "Appen fikk ikke lov til å se posisjonen din. Slå på posisjon for nettleseren i innstillingene, eller søk etter stedet."
-      : "Fant ikke posisjonen din akkurat nå. Viser " + (place ? place.name : "Oslo") + ".";
-    if (userAsked || !place || err.code !== 1) showNotice(msg, err.code === 1);
+    // Tidsavbrudd eller ingen posisjon: prøv én gang til med GPS, som kan ta litt lenger tid.
+    if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
+    btn.classList.remove("spin"); geoFailed = true;
+    if (err.code === 1) showNotice("Appen får ikke se posisjonen din. " + locationHelp(), true);
+    else showNotice("Telefonen fant ikke posisjonen din. Sjekk at Posisjon/Stedstjenester er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
     if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 });
-    else if (userAsked) load();
-  }, { enableHighAccuracy: false, timeout: 12000, maximumAge: 5 * 60e3 });
+    else { renderPlace(); if (userAsked) load(); }
+  }, retry ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60e3 });
 }
 
 /* ---------- Tema: følger telefonen, lyst eller mørkt ---------- */
