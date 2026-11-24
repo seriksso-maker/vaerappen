@@ -1,4 +1,4 @@
-# Snittværet
+# Sjekk været
 
 En enkel værapp for mobil som henter varselet for der du er fra flere leverandører og viser snittet.
 

@@ -1,6 +1,6 @@
 {
-  "name": "Snittværet",
-  "short_name": "Snittværet",
+  "name": "Sjekk været",
+  "short_name": "Sjekk været",
   "description": "Snittet av værvarslene fra Yr, SMHI, ECMWF og flere, der du er.",
   "lang": "nb",
   "start_url": "./",
