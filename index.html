@@ -103,8 +103,16 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
 
 /* Nå */
-.now-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.big { font-family: var(--display); font-weight: 700; font-size: 4.2rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.now-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.now-top > div:first-child { min-width: 0; }
+.now-top .chip { display: inline-block; margin-top: 8px; }
+.snowbox { flex: none; min-width: 112px; border: 1px solid var(--snow); border-radius: 14px; padding: 10px 12px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.snowbox .lbl { color: var(--snow); display: flex; align-items: center; gap: 5px; }
+.snowbox .lbl svg { width: 13px; height: 13px; }
+.snowbox .sv { font-family: var(--display); font-weight: 700; font-size: 1.7rem; line-height: 1.1; color: var(--snow); }
+.snowbox .sv small { font-size: .85rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.snowbox .sl { font-size: .75rem; color: var(--muted); }
+.big { font-family: var(--display); font-weight: 700; font-size: 4.2rem; line-height: 1; margin-bottom: 8px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .big small { font-size: 1.6rem; font-weight: 500; color: var(--muted); vertical-align: top; margin-left: 2px; }
 .lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
 .chip { font-size: .75rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
@@ -423,6 +431,7 @@ const hh = t => new Date(t).toLocaleTimeString("nb-NO", { hour: "2-digit", minut
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nextHour = () => Math.ceil(Date.now() / H) * H;
+const FLAKE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>';
 const PIN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-label="Din posisjon"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
 
 function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (err ? " err" : ""); }
@@ -444,6 +453,7 @@ function render() {
     $("now").innerHTML = `<div class="loading">Ingen kilder har data for dette stedet akkurat nå.</div>`;
   } else {
     const spread = now.temp.max - now.temp.min;
+    const s24 = windowAgg(t0, t0 + 24 * H, "snow"), depthNow = aggregate(active().map(s => valueAt(s, t0)), "depth");
     const chip = spread <= 1.5 ? ["ok", "Kildene er enige"] : spread <= 3 ? ["", "Litt sprik mellom kildene"] : ["warn", "Stort sprik, usikkert"];
     $("now").innerHTML = `
       <div class="now-top">
@@ -451,8 +461,14 @@ function render() {
           <div class="lbl">Kl ${hh(t0)} · snitt av ${now.temp.n} kilder</div>
           <div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div>
           <div class="range">Fra ${f1(now.temp.min)}° til ${f1(now.temp.max)}°</div>
+          <span class="chip ${chip[0]}">${chip[1]}</span>
         </div>
-        <span class="chip ${chip[0]}">${chip[1]}</span>
+        <div class="snowbox" aria-label="Snø">
+          <div class="lbl">${FLAKE}Snø</div>
+          <div class="sv">${s24 ? f1(s24.avg) : "–"}<small>cm</small></div>
+          <div class="sl">neste 24 timer</div>
+          <div class="sl">${depthNow ? "Snødybde " + f0(depthNow.avg) + " cm" : "Snødybde ukjent"}</div>
+        </div>
       </div>
       <div class="now-grid">
         <div><div class="lbl">Vind</div><div class="v">${f1(now.wind && now.wind.avg)}<small>m/s</small></div>
