@@ -7,3 +7,5 @@ Stedsnavn fra BigDataCloud, stedsøk fra Open-Meteo.
 
 Appen er én statisk side (`index.html`) med manifest og service worker, så den kan legges på hjemskjermen.
 Den publiseres med GitHub Pages fra `main`.
+
+Adresse: https://seriksso-maker.github.io/vaerappen/
