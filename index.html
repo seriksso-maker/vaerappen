@@ -206,6 +206,10 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
   .splash-in { animation: pop .6s ease-out both; }
   @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
 }
+.inapp { background: var(--surface); border: 1px solid var(--warm); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; font-size: .9rem; }
+.inapp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-link { font: inherit; font-weight: 600; text-decoration: none; padding: 9px 14px; border-radius: 10px; background: var(--accent); color: var(--bg); border: 1px solid var(--accent); cursor: pointer; }
+.btn-link.ghost { background: transparent; color: var(--accent); }
 footer { font-size: .75rem; color: var(--muted); display: grid; gap: 6px; padding: 0 4px; }
 footer a { color: var(--accent); }
 .loading { color: var(--muted); padding: 8px 0; }
@@ -227,6 +231,14 @@ footer a { color: var(--accent); }
     <div>Versjon 1.0</div>
   </div>
 </div>
+<script>
+  /* Skjul oppstartsbildet etter 5 sekunder uansett hva som skjer i resten av appen. */
+  (function () {
+    function hide() { var sp = document.getElementById("splash"); if (!sp) return; sp.className += " gone"; setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 600); }
+    setTimeout(hide, 5000);
+    window.addEventListener("error", function () { setTimeout(hide, 5000); });
+  })();
+</script>
 <div class="bar" id="bar">
   <div class="wrap">
     <div class="place">
@@ -254,6 +266,14 @@ footer a { color: var(--accent); }
 </div>
 
 <main class="wrap">
+  <div class="inapp" id="inapp" hidden>
+    <div><b>Du har åpnet appen inne i Messenger eller Facebook.</b> Der virker ofte ikke posisjon, og du kan ikke legge appen på startskjermen. Åpne den i nettleseren i stedet.</div>
+    <div class="inapp-actions">
+      <a class="btn-link" id="openChrome" href="https://seriksso-maker.github.io/vaerappen/" target="_blank" rel="noopener">Åpne i nettleseren</a>
+      <button type="button" class="btn-link ghost" id="copyLink">Kopier lenken</button>
+    </div>
+    <div class="small" id="inappHelp"></div>
+  </div>
   <div class="notice" id="notice" hidden></div>
 
   <section class="card" aria-label="Været nå">
@@ -729,7 +749,8 @@ function applyTheme(announce) {
   try { theme === "auto" ? localStorage.removeItem("snitt.theme") : localStorage.setItem("snitt.theme", theme); } catch {}
   const t = THEMES[theme], btn = $("themeBtn");
   btn.innerHTML = t.icon; btn.setAttribute("aria-label", "Tema: " + t.label);
-  const dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  let dark = theme === "dark";
+  try { if (theme === "auto") dark = matchMedia("(prefers-color-scheme: dark)").matches; } catch {}
   document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute("content", dark ? "#0f171e" : "#eef3f6"));
   if (announce) { showNotice("Tema: " + t.label); setTimeout(() => { if ($("notice").textContent.startsWith("Tema")) showNotice(""); }, 2000); }
   if (SOURCES.some(s => status[s.id])) render();
@@ -739,7 +760,10 @@ $("themeBtn").addEventListener("click", () => {
   store.set("snitt.themeChoice", theme);
   applyTheme(true);
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (theme === "auto") applyTheme(false); });
+try {
+  const mq = matchMedia("(prefers-color-scheme: dark)"), onChange = () => { if (theme === "auto") applyTheme(false); };
+  mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
+} catch {}
 applyTheme(false);
 
 /* ---------- Knapper ---------- */
@@ -781,11 +805,24 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { place && !place.gps ? load() : locate(false); }
 });
 
-/* ---------- Oppstartsbilde i 5 sekunder ---------- */
-setTimeout(() => {
-  const sp = $("splash"); sp.classList.add("gone");
-  setTimeout(() => sp.remove(), 600);
-}, 5000);
+
+/* ---------- Åpnet inne i Messenger, Facebook eller Instagram? ---------- */
+(function inAppCheck() {
+  const ua = navigator.userAgent || "";
+  if (!/FBAN|FBAV|FB_IAB|FBIOS|Messenger|Orca-Android|Instagram/i.test(ua)) return;
+  $("inapp").hidden = false;
+  const url = "https://seriksso-maker.github.io/vaerappen/";
+  if (/Android/i.test(ua)) {
+    $("openChrome").href = "intent://seriksso-maker.github.io/vaerappen/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+    $("inappHelp").textContent = "Virker ikke knappen: trykk på ⋮ øverst til høyre og velg «Åpne i Chrome».";
+  } else {
+    $("inappHelp").textContent = "Virker ikke knappen: trykk på ••• eller kompasset nederst og velg «Åpne i Safari».";
+  }
+  $("copyLink").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(url); $("copyLink").textContent = "Lenken er kopiert"; }
+    catch { $("copyLink").textContent = url; }
+  });
+})();
 
 /* ---------- Oppstart: vis sist brukte sted straks, og finn posisjonen ---------- */
 if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
