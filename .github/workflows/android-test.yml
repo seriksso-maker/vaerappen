@@ -49,6 +49,8 @@ jobs:
             sleep 20
             adb shell dumpsys notification --noredact | grep -i grotbekklia | head -5 || true
             adb shell am force-stop no.grotbekklia.sjekkvaeret
+            adb shell pm grant no.grotbekklia.sjekkvaeret android.permission.ACCESS_FINE_LOCATION || true
+            adb shell pm grant no.grotbekklia.sjekkvaeret android.permission.ACCESS_COARSE_LOCATION || true
             adb shell am start -n no.grotbekklia.sjekkvaeret/no.grotbekklia.vaer.MainActivity
             sleep 15
             adb shell uiautomator dump /sdcard/d.xml && adb pull /sdcard/d.xml d1.xml && grep -o 'text="[^"]*"' d1.xml | head -20 || true
