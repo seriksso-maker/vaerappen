@@ -330,7 +330,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 17; // øk ved hver publisering, og i version.json
+const BUILD = 18; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -445,7 +445,15 @@ function windChill(t, ms) {
   const v = Math.pow(ms * 3.6, 0.16);
   return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
 }
-let obs = { now: null, station: null };
+/* Nærmeste offentlige Netatmo-stasjoner, via vårt eget mellomledd (holder Netatmo-nøklene hemmelige).
+   Tom adresse = slått av. Se netatmo-proxy/README.md. */
+const NETATMO_URL = "";
+async function fetchNetatmo(lat, lon) {
+  if (!NETATMO_URL) return null;
+  const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  return j && j.count ? j : null;
+}
+let obs = { now: null, station: null, netatmo: null };
 
 async function placeName(lat, lon) {
   try {
@@ -573,11 +581,13 @@ function render() {
       </div>
       <div class="now-grid">
         ${(() => {
-          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station;
+          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo;
+          const ntTxt = nt ? `<br>Netatmo ${f1(nt.median)}° (${nt.count} ${nt.count === 1 ? "stasjon" : "stasjoner"} innen ${f0(Math.max(1, nt.maxDist))} km)` : "";
           const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
           const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
-              <div class="range">Yr nå, kl ${hh(real.time)}${stn ? `<br>${esc(stn.name)} ${f1(stn.temp)}° (målt kl ${hh(stn.time)}, ${f0(stn.dist)} km)` : ""}</div>`
-            : stn ? `<div class="v ${tclass(stn.temp)}">${f1(stn.temp)}<small>°</small></div><div class="range">${esc(stn.name)}, målt kl ${hh(stn.time)}, ${f0(stn.dist)} km unna</div>`
+              <div class="range">Yr nå, kl ${hh(real.time)}${stn ? `<br>${esc(stn.name)} ${f1(stn.temp)}° (målt kl ${hh(stn.time)}, ${f0(stn.dist)} km)` : ""}${ntTxt}</div>`
+            : stn ? `<div class="v ${tclass(stn.temp)}">${f1(stn.temp)}<small>°</small></div><div class="range">${esc(stn.name)}, målt kl ${hh(stn.time)}, ${f0(stn.dist)} km unna${ntTxt}</div>`
+            : nt ? `<div class="v ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div><div class="range">${ntTxt.slice(4)}</div>`
             : `<div class="v">–</div><div class="range">${obsLoading ? "Henter …" : "Ingen måling for dette stedet"}</div>`;
           return `<div><div class="lbl">Virkelig temp. nå</div>${realTxt}</div>
             <div><div class="lbl">Føles som</div><div class="v ${tclass(feels)}">${f1(feels)}<small>°</small></div>
@@ -735,10 +745,11 @@ async function load() {
     fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
       e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
   ];
-  obsLoading = true; obs = { now: null, station: null };
+  obsLoading = true; obs = { now: null, station: null, netatmo: null };
   Promise.allSettled([
     fetchNowcast(lat, lon).then(v => { if (my === loadId) obs.now = v; }),
     fetchSmhiStation(lat, lon).then(v => { if (my === loadId) obs.station = v; }),
+    fetchNetatmo(lat, lon).then(v => { if (my === loadId) obs.netatmo = v; }),
   ]).then(() => { if (my === loadId) { obsLoading = false; if (SOURCES.some(s => status[s.id])) render(); } });
   const first = !SOURCES.some(s => status[s.id]);
   jobs.forEach(j => j.then(() => { if (my === loadId && first) { data = { ...fresh }; status = { ...st }; render(); } }));
