@@ -65,4 +65,4 @@ jobs:
             python3 .github/scripts/tap.py d4.xml Update || python3 .github/scripts/tap.py d4.xml Oppdater || true
             sleep 15
             adb shell dumpsys package no.grotbekklia.sjekkvaeret | grep -E "versionCode|versionName" || true
-            adb logcat -d | grep -iE "PackageManager|PackageInstaller|grotbekklia|AndroidRuntime|FATAL" | tail -80 || true
+            adb logcat -d | grep -iE "PackageInstaller|Updater|grotbekklia|FATAL" | tail -80 || true

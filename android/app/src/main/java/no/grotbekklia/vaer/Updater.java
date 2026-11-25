@@ -12,9 +12,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -25,7 +22,7 @@ import java.net.URL;
  * laster ned APK-en og åpner Androids installasjonsvindu, så du bare trykker «Oppdater».
  */
 public final class Updater {
-    static final String LATEST = "https://api.github.com/repos/seriksso-maker/vaerappen/releases/latest";
+    static final String LATEST = "https://github.com/seriksso-maker/vaerappen/releases/latest";
     static final String ACTION_DONE = "no.grotbekklia.vaer.INSTALL_DONE";
 
     static class Release { int build; String url; }
@@ -34,26 +31,35 @@ public final class Updater {
         return BuildConfig.APPLICATION_ID.endsWith("brattskog") ? "BrattskogVaer.apk" : "SjekkVaeret.apk";
     }
 
-    /** Nyere versjon på GitHub, eller null. Kjøres i bakgrunnstråd. */
+    /**
+     * Nyere versjon på GitHub, eller null. Kjøres i bakgrunnstråd.
+     * Leser hvilken utgivelse «latest» peker til (…/releases/tag/android-N), uten GitHub-API-et,
+     * som har lav grense for antall kall.
+     */
     static Release check() {
         try {
-            JSONObject j = new JSONObject(Forecast.get(LATEST));
-            String tag = j.optString("tag_name", "");
-            if (!tag.startsWith("android-")) return null;
-            int build = Integer.parseInt(tag.substring("android-".length()));
+            HttpURLConnection c = (HttpURLConnection) new URL(LATEST).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", Forecast.UA);
+            c.getResponseCode();
+            String loc = c.getHeaderField("Location");
+            c.disconnect();
+            android.util.Log.i("Updater", "latest -> " + loc + ", denne: " + BuildConfig.VERSION_CODE);
+            if (loc == null) return null;
+            int i = loc.lastIndexOf("/android-");
+            if (i < 0) return null;
+            int build = Integer.parseInt(loc.substring(i + "/android-".length()).replaceAll("[^0-9].*$", ""));
             if (build <= BuildConfig.VERSION_CODE) return null;
-            JSONArray assets = j.getJSONArray("assets");
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject a = assets.getJSONObject(i);
-                if (apkName().equals(a.optString("name"))) {
-                    Release r = new Release();
-                    r.build = build;
-                    r.url = a.getString("browser_download_url");
-                    return r;
-                }
-            }
-        } catch (Exception ignored) {}
-        return null;
+            Release r = new Release();
+            r.build = build;
+            r.url = "https://github.com/seriksso-maker/vaerappen/releases/download/android-" + build + "/" + apkName();
+            return r;
+        } catch (Exception e) {
+            android.util.Log.w("Updater", "sjekk feilet", e);
+            return null;
+        }
     }
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("oppdatering", Context.MODE_PRIVATE); }
@@ -136,6 +142,7 @@ public final class Updater {
                     s.commit(PendingIntent.getBroadcast(a, id, done, flags).getIntentSender());
                 }
             } catch (Exception e) {
+                android.util.Log.w("Updater", "nedlasting feilet", e);
                 err = e.getMessage();
             }
             final String fe = err;
