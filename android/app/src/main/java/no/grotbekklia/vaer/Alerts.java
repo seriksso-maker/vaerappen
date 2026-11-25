@@ -114,12 +114,37 @@ public class Alerts extends JobService {
         }
     }
 
+    /** Si fra med et varsel om ny versjon (én gang per versjon, sjekkes høyst hver 6. time). */
+    static void notifyUpdate(Context c) {
+        SharedPreferences p = c.getSharedPreferences("oppdatering", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("checked", 0) < 6 * 3600_000L) return;
+        p.edit().putLong("checked", now).apply();
+        Updater.Release r = Updater.check();
+        if (r == null || p.getInt("notified", 0) >= r.build) return;
+        if (!canNotify(c)) return;
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("oppdatering", "Ny versjon av appen", NotificationManager.IMPORTANCE_DEFAULT));
+        Intent open = new Intent(c, MainActivity.class).putExtra("update", true)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, 9, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        nm.notify(9, new Notification.Builder(c, "oppdatering")
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Ny versjon av " + BuildConfig.APP_NAME)
+                .setContentText("Trykk for å oppdatere appen.")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build());
+        p.edit().putInt("notified", r.build).apply();
+    }
+
     @Override
     public boolean onStartJob(JobParameters params) {
         final Context c = getApplicationContext();
         new Thread(() -> {
             try { check(c); } catch (Exception ignored) {}
             try { WeatherWidget.refresh(c); } catch (Exception ignored) {}
+            try { notifyUpdate(c); } catch (Exception ignored) {}
             jobFinished(params, false);
         }).start();
         return true;

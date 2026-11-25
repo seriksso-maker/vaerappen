@@ -18,7 +18,7 @@ final class Store {
         SharedPreferences.Editor e = prefs(c).edit();
         if (moved) {
             // Nytt sted: gammelt vær gjelder ikke lenger
-            e.remove("temp").remove("snow").remove("symbol").putLong("when", 0)
+            e.remove("temp").remove("snow").remove("symbol").remove("hours").remove("days").putLong("when", 0)
              .putBoolean("weatherFromApp", false).putLong("fetchedAt", 0);
         }
         e
@@ -44,6 +44,12 @@ final class Store {
         if (symbol != null) e.putString("symbol", symbol);
         e.apply();
     }
+
+    static void saveDetail(Context c, String hours, String days) {
+        prefs(c).edit().putString("hours", hours).putString("days", days).apply();
+    }
+    static String hours(Context c) { return prefs(c).getString("hours", "[]"); }
+    static String days(Context c) { return prefs(c).getString("days", "[]"); }
 
     static void markFetched(Context c) { prefs(c).edit().putLong("fetchedAt", System.currentTimeMillis()).apply(); }
     static long fetchedAt(Context c) { return prefs(c).getLong("fetchedAt", 0); }

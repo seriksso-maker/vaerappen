@@ -656,7 +656,8 @@ function renderAlerts() {
   const sum = $("alertSum");
   if (sum) sum.textContent = alertCfg.on && alertCfg.place ? `På for ${alertCfg.place.name} · snø ${alertCfg.snow} cm · kulde ${alertCfg.cold}°` : "Av · trykk for å slå på";
   if (!pushOk() && window.AndroidApp) {
-    el.innerHTML = `<div class="msg">Last ned den nyeste versjonen av Android-appen for å få varsler.</div>`;
+    el.innerHTML = `<div class="msg">Last ned den nyeste versjonen av Android-appen for å få varsler.</div>
+      <div class="row"><a class="btn-link" href="https://github.com/seriksso-maker/vaerappen/releases/latest/download/BrattskogVaer.apk">Last ned ny versjon</a></div>`;
     return;
   }
   if (!pushOk()) {
