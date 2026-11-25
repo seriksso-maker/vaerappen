@@ -317,7 +317,7 @@ footer a { color: var(--accent); }
   </details>
 
   <footer>
-    <div>Sjekk været · versjon 1.0 · utviklet av Grøtbekklia AS</div>
+    <div>Sjekk været · versjon 1.0 (oppdatering <span id="build"></span>) · utviklet av Grøtbekklia AS</div>
     <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
       <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
@@ -330,6 +330,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
+const BUILD = 15; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -900,8 +901,28 @@ document.addEventListener("visibilitychange", () => {
 if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
 locate(false);
 
+/* ---------- Ny versjon? Last inn på nytt, også når appen hentes fram fra bakgrunnen ---------- */
+async function checkUpdate() {
+  if (location.protocol !== "https:") return;
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    const v = await r.json();
+    if (v.build > BUILD) {
+      const key = "snitt.reloadedFor";
+      let done = null; try { done = sessionStorage.getItem(key); } catch {}
+      if (done === String(v.build)) return;
+      try { sessionStorage.setItem(key, String(v.build)); } catch {}
+      try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch {}
+      location.reload();
+    }
+  } catch {}
+}
+$("build").textContent = BUILD;
+checkUpdate();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 }
 </script>
 </body>
