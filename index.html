@@ -330,7 +330,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 15; // øk ved hver publisering, og i version.json
+const BUILD = 16; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -845,28 +845,52 @@ $("searchBtn").addEventListener("click", () => {
 function closeSearch() { $("searchPanel").hidden = true; $("searchBtn").classList.remove("on"); $("searchBtn").setAttribute("aria-expanded", "false"); $("results").innerHTML = ""; $("q").value = ""; $("q").blur(); }
 
 let searchId = 0, searchTimer;
+/* Stedsøk fra tre kilder: Open-Meteo (byer i hele verden), Kartverket (alle norske stedsnavn)
+   og Photon/OpenStreetMap som reserve. Den som svarer, gir treff. */
+async function searchOpenMeteo(q) {
+  const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=nb&format=json`);
+  return (d.results || []).map(r => ({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude }));
+}
+async function searchKartverket(q) {
+  const d = await getJSON(`https://ws.geonorge.no/stedsnavn/v1/navn?sok=${encodeURIComponent(q + "*")}&fuzzy=true&treffPerSide=8&utkoordsys=4258`);
+  return (d.navn || []).filter(n => n.representasjonspunkt).map(n => ({
+    name: n["skrivemåte"],
+    detail: [n.navneobjekttype && n.navneobjekttype.toLowerCase(), n.kommuner && n.kommuner[0] && n.kommuner[0].kommunenavn, n.fylker && n.fylker[0] && n.fylker[0].fylkesnavn.split(" - ")[0]].filter(Boolean).join(", "),
+    lat: n.representasjonspunkt.nord, lon: n.representasjonspunkt["øst"],
+  }));
+}
+async function searchPhoton(q) {
+  const d = await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
+  return (d.features || []).map(f => ({ name: f.properties.name, detail: [f.properties.state, f.properties.country].filter(Boolean).join(", "), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+}
 async function doSearch(q, fromSubmit) {
   const my = ++searchId;
   if (q.length < 2) { $("results").innerHTML = ""; return; }
-  $("results").innerHTML = `<span class="muted small">Søker …</span>`;
-  try {
-    const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=nb&format=json`);
-    if (my !== searchId) return;
-    const res = d.results || [];
-    if (fromSubmit) $("q").blur(); // lukk tastaturet så treffene synes
-    if (!res.length) { $("results").innerHTML = `<span class="muted small">Fant ikke «${esc(q)}». Prøv en annen skrivemåte eller et større sted i nærheten.</span>`; return; }
-    $("results").innerHTML = res.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc([r.admin1, r.country].filter(Boolean).join(", "))}</span></button>`).join("");
-    $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-      const r = res[+b.dataset.i];
-      closeSearch(); showNotice(""); manualPick = true;
-      setPlace({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude, gps: false, manual: true });
-    }));
-  } catch (e) {
-    if (my !== searchId) return;
-    $("results").innerHTML = `<span class="muted small">Stedsøket svarte ikke (${esc(e.message)}). Sjekk nettet og prøv igjen.</span>`;
+  $("results").innerHTML = `<span class="muted small">Søker etter «${esc(q)}» …</span>`;
+  const settled = await Promise.allSettled([searchOpenMeteo(q), searchKartverket(q)]);
+  let res = [], errors = [];
+  settled.forEach(x => x.status === "fulfilled" ? res.push(...x.value) : errors.push(x.reason && x.reason.message));
+  if (!res.length) { try { res = await searchPhoton(q); } catch (e) { errors.push(e.message); } }
+  if (my !== searchId) return;
+  // Fjern doble treff (samme navn innen ca. 2 km)
+  const seen = [];
+  res = res.filter(r => r.name && typeof r.lat === "number" && !seen.some(x => x.name === r.name && Math.abs(x.lat - r.lat) < 0.02 && Math.abs(x.lon - r.lon) < 0.04) && seen.push(r)).slice(0, 12);
+  if (fromSubmit) $("q").blur(); // lukk tastaturet så treffene synes
+  if (!res.length) {
+    $("results").innerHTML = errors.length >= 2
+      ? `<span class="muted small">Stedsøket svarte ikke (${esc(errors.join("; "))}). Sjekk nettet og prøv igjen.</span>`
+      : `<span class="muted small">Fant ikke «${esc(q)}». Prøv en annen skrivemåte eller et større sted i nærheten.</span>`;
+    return;
   }
+  $("results").innerHTML = res.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc(r.detail)}</span></button>`).join("");
+  $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    const r = res[+b.dataset.i];
+    closeSearch(); showNotice(""); manualPick = true;
+    setPlace({ name: r.name, detail: r.detail, lat: r.lat, lon: r.lon, gps: false, manual: true });
+  }));
 }
 $("searchForm").addEventListener("submit", ev => { ev.preventDefault(); clearTimeout(searchTimer); doSearch($("q").value.trim(), true); });
+$("q").addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.keyCode === 13) { ev.preventDefault(); clearTimeout(searchTimer); doSearch($("q").value.trim(), true); } });
 $("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => doSearch($("q").value.trim(), false), 350); });
 
 window.addEventListener("scroll", () => $("bar").classList.toggle("scrolled", window.scrollY > 4), { passive: true });
