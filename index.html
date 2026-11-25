@@ -126,12 +126,12 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .chip.ok { color: var(--accent); border-color: var(--accent); }
 .chip.warn { color: var(--warm); border-color: var(--warm); }
 .range { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.netatmo { display: flex; align-items: center; gap: 14px; border: 1.5px solid var(--accent); background: var(--band); border-radius: 14px; padding: 10px 14px; font-variant-numeric: tabular-nums; }
-.netatmo .nv { font-family: var(--display); font-weight: 700; font-size: 2.4rem; line-height: 1; flex: none; }
-.netatmo .nv small { font-size: 1rem; font-weight: 500; color: var(--muted); margin-left: 2px; vertical-align: top; }
+.netatmo { display: flex; align-items: center; gap: 10px; border: 1px solid var(--accent); background: var(--band); border-radius: 10px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
+.netatmo .nv { font-family: var(--display); font-weight: 700; font-size: 1.5rem; line-height: 1; flex: none; }
+.netatmo .nv small { font-size: .8rem; font-weight: 500; color: var(--muted); margin-left: 1px; vertical-align: top; }
 .netatmo .lbl { color: var(--accent); font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .netatmo .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--band); }
-.netatmo .range { margin-top: 2px; }
+.netatmo .range { margin-top: 1px; font-size: .78rem; }
 .now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .now-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
@@ -706,8 +706,7 @@ function render() {
           <div class="nv ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div>
           <div>
             <div class="lbl"><span class="dot"></span>Netatmo · målt nå</div>
-            <div class="range">${nt.count} ${nt.count === 1 ? "nabostasjon" : "nabostasjoner"} innen ${f0(Math.max(1, nt.maxDist))} km${nt.nearest ? `, sist målt kl ${hh(nt.nearest.time)}` : ""}</div>
-            ${lo !== null && hi > lo ? `<div class="range">Fra ${f1(lo)}° til ${f1(hi)}°, viser midtverdien</div>` : ""}
+            <div class="range">${nt.count} ${nt.count === 1 ? "stasjon" : "stasjoner"} innen ${f0(Math.max(1, nt.maxDist))} km${nt.nearest ? ` · kl ${hh(nt.nearest.time)}` : ""}</div>
           </div>
         </div>`;
       })()}
