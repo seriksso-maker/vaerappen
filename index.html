@@ -125,6 +125,12 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .chip.ok { color: var(--accent); border-color: var(--accent); }
 .chip.warn { color: var(--warm); border-color: var(--warm); }
 .range { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.netatmo { display: flex; align-items: center; gap: 14px; border: 1.5px solid var(--accent); background: var(--band); border-radius: 14px; padding: 10px 14px; font-variant-numeric: tabular-nums; }
+.netatmo .nv { font-family: var(--display); font-weight: 700; font-size: 2.4rem; line-height: 1; flex: none; }
+.netatmo .nv small { font-size: 1rem; font-weight: 500; color: var(--muted); margin-left: 2px; vertical-align: top; }
+.netatmo .lbl { color: var(--accent); font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.netatmo .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--band); }
+.netatmo .range { margin-top: 2px; }
 .now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .now-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
@@ -330,7 +336,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 19; // øk ved hver publisering, og i version.json
+const BUILD = 20; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -579,15 +585,28 @@ function render() {
           <div class="sl">${depthNow ? "Snødybde " + f0(depthNow.avg) + " cm" : "Snødybde ukjent"}</div>
         </div>
       </div>
+      ${(() => {
+        const nt = obs.netatmo;
+        if (!nt) return "";
+        const ts = (nt.stations || []).map(x => x.temp), lo = ts.length ? Math.min(...ts) : null, hi = ts.length ? Math.max(...ts) : null;
+        return `<div class="netatmo" aria-label="Netatmo">
+          <div class="nv ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div>
+          <div>
+            <div class="lbl"><span class="dot"></span>Netatmo · målt nå</div>
+            <div class="range">${nt.count} ${nt.count === 1 ? "nabostasjon" : "nabostasjoner"} innen ${f0(Math.max(1, nt.maxDist))} km${nt.nearest ? `, sist målt kl ${hh(nt.nearest.time)}` : ""}</div>
+            ${lo !== null && hi > lo ? `<div class="range">Fra ${f1(lo)}° til ${f1(hi)}°, viser midtverdien</div>` : ""}
+          </div>
+        </div>`;
+      })()}
       <div class="now-grid">
         ${(() => {
           const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo;
-          const ntTxt = nt ? `<br>Netatmo ${f1(nt.median)}° (${nt.count} ${nt.count === 1 ? "stasjon" : "stasjoner"} innen ${f0(Math.max(1, nt.maxDist))} km)` : "";
+          const ntTxt = "";
           const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
           const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
               <div class="range">Yr nå, kl ${hh(real.time)}${stn ? `<br>${esc(stn.name)} ${f1(stn.temp)}° (målt kl ${hh(stn.time)}, ${f0(stn.dist)} km)` : ""}${ntTxt}</div>`
             : stn ? `<div class="v ${tclass(stn.temp)}">${f1(stn.temp)}<small>°</small></div><div class="range">${esc(stn.name)}, målt kl ${hh(stn.time)}, ${f0(stn.dist)} km unna${ntTxt}</div>`
-            : nt ? `<div class="v ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div><div class="range">${ntTxt.slice(4)}</div>`
+            : nt ? `<div class="v ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div><div class="range">Netatmo, se over</div>`
             : `<div class="v">–</div><div class="range">${obsLoading ? "Henter …" : "Ingen måling for dette stedet"}</div>`;
           return `<div><div class="lbl">Virkelig temp. nå</div>${realTxt}</div>
             <div><div class="lbl">Føles som</div><div class="v ${tclass(feels)}">${f1(feels)}<small>°</small></div>
