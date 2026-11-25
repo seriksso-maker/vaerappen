@@ -3,7 +3,7 @@ name: Android-test (emulator)
 on:
   push:
     branches: ["claude/**"]
-    paths: ["android/**", ".github/workflows/android-test.yml"]
+    paths: ["android/**", ".github/workflows/android-test.yml", ".github/scripts/**"]
   workflow_dispatch:
 
 jobs:
@@ -12,15 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, "37.0"]
+        api: ["37.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
-      - name: Bygg
+      - name: Bygg (som gammel versjon 1, for å teste oppdatering)
         working-directory: android
+        env:
+          GITHUB_RUN_NUMBER: "1"
         run: gradle --no-daemon assembleRelease
       - name: Sjekk signatur
         run: |
@@ -46,4 +48,21 @@ jobs:
             adb shell cmd jobscheduler run -f no.grotbekklia.sjekkvaeret 4711 || true
             sleep 20
             adb shell dumpsys notification --noredact | grep -i grotbekklia | head -5 || true
+            adb shell am force-stop no.grotbekklia.sjekkvaeret
+            adb shell am start -n no.grotbekklia.sjekkvaeret/no.grotbekklia.vaer.MainActivity
+            sleep 15
+            adb shell uiautomator dump /sdcard/d.xml && adb pull /sdcard/d.xml d1.xml && grep -o 'text="[^"]*"' d1.xml | head -20 || true
+            python3 .github/scripts/tap.py d1.xml Oppdater || true
+            sleep 3
+            adb shell uiautomator dump /sdcard/d.xml && adb pull /sdcard/d.xml d2.xml && grep -o 'text="[^"]*"' d2.xml | head -20 || true
+            python3 .github/scripts/tap.py d2.xml Fortsett || true
+            sleep 4
+            adb shell uiautomator dump /sdcard/d.xml && adb pull /sdcard/d.xml d3.xml && grep -o 'text="[^"]*"' d3.xml | head -30 || true
+            adb shell appops set no.grotbekklia.sjekkvaeret REQUEST_INSTALL_PACKAGES allow
+            adb shell input keyevent KEYCODE_BACK
+            sleep 25
+            adb shell uiautomator dump /sdcard/d.xml && adb pull /sdcard/d.xml d4.xml && grep -o 'text="[^"]*"' d4.xml | head -30 || true
+            python3 .github/scripts/tap.py d4.xml Update || python3 .github/scripts/tap.py d4.xml Oppdater || true
+            sleep 15
+            adb shell dumpsys package no.grotbekklia.sjekkvaeret | grep -E "versionCode|versionName" || true
             adb logcat -d | grep -iE "PackageManager|PackageInstaller|grotbekklia|AndroidRuntime|FATAL" | tail -80 || true

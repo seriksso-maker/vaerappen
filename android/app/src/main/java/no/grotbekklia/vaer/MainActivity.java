@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
         if (!hasLocation()) askLocation();
         else saveDeviceLocationIfNone();
         try { Alerts.schedule(this); } catch (Exception ignored) {}
+        Updater.checkAndAsk(this, getIntent() != null && getIntent().getBooleanExtra("update", false));
     }
 
     private void openExternal(String url) {
@@ -116,6 +117,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getBooleanExtra("update", false)) Updater.checkAndAsk(this, true);
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         web.saveState(out);
@@ -131,6 +138,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        Updater.resume(this);
     }
 
     @Override
