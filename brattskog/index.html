@@ -347,7 +347,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 30; // øk ved hver publisering, og i version.json
+const BUILD = 31; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -643,8 +643,25 @@ function renderAlerts() {
   if (cd) cd.onchange = change;
 }
 
+/* Android-appen: send sted og snitt til widgeten på hjemskjermen */
+let androidKey = "";
+function toAndroid(temp, snow) {
+  try {
+    if (!window.AndroidApp || !place) return;
+    const msg = { name: place.name, lat: place.lat, lon: place.lon };
+    if (typeof temp === "number") { msg.temp = temp; msg.snow = typeof snow === "number" ? snow : null; }
+    const k = [msg.name, msg.lat.toFixed(3), msg.lon.toFixed(3), msg.temp == null ? "" : msg.temp.toFixed(1), msg.snow == null ? "" : msg.snow.toFixed(1)].join("|");
+    if (k === androidKey) return;
+    // Bare stedet (fra renderPlace): ikke send hvis stedet er det samme som sist
+    if (msg.temp == null && androidKey.startsWith(k.split("|").slice(0, 3).join("|") + "|")) return;
+    androidKey = k;
+    window.AndroidApp.update(JSON.stringify(msg));
+  } catch {}
+}
+
 function renderPlace() {
   if (!place) return;
+  toAndroid();
   $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
@@ -664,6 +681,7 @@ function render() {
   } else {
     const spread = now.temp.max - now.temp.min;
     const s24 = windowAgg(t0, t0 + 24 * H, "snow"), depthNow = aggregate(active().map(s => valueAt(s, t0)), "depth");
+    toAndroid(now.temp.avg, s24 ? s24.avg : null);
     const chip = spread <= 1.5 ? ["ok", "Kildene er enige"] : spread <= 3 ? ["", "Litt sprik mellom kildene"] : ["warn", "Stort sprik, usikkert"];
     $("now").innerHTML = `
       <div class="now-top">
