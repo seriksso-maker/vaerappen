@@ -125,7 +125,7 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .chip.ok { color: var(--accent); border-color: var(--accent); }
 .chip.warn { color: var(--warm); border-color: var(--warm); }
 .range { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .now-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 
@@ -215,7 +215,7 @@ footer a { color: var(--accent); }
 .loading { color: var(--muted); padding: 8px 0; }
 @media (min-width: 640px) {
   .big { font-size: 5rem; }
-  .now-grid { grid-template-columns: repeat(3, 1fr); }
+  .now-grid { grid-template-columns: repeat(4, 1fr); }
 }
 </style>
 </head>
@@ -321,6 +321,7 @@ footer a { color: var(--accent); }
     <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
       <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
+      Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
       Stedsnavn: <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a>.</div>
     <div>Snittet er et vanlig gjennomsnitt av kildene for samme time. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
@@ -411,6 +412,39 @@ async function fetchOpenMeteo(lat, lon) {
   });
   return out;
 }
+
+/* ---------- Virkelig temperatur nå ---------- */
+/* Yr nå (MET nowcast): temperatur nå beregnet fra målestasjoner og radar, med «føles som». Norden. */
+async function fetchNowcast(lat, lon) {
+  const d = await getJSON(`https://api.met.no/weatherapi/nowcast/2.0/complete?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const e = d.properties.timeseries[0], x = e.data.instant.details;
+  return { temp: num(x.air_temperature), feels: num(x.apparent_air_temperature), wind: num(x.wind_speed), time: Date.parse(e.time) };
+}
+/* Nærmeste SMHI-målestasjon med måling siste time (bare Sverige og grensenært). */
+let smhiStations = null;
+const distKm = (a, b, c, d) => { const R = 6371, r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * R; };
+async function fetchSmhiStation(lat, lon) {
+  if (!smhiStations) {
+    const j = await getJSON("https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/1.json");
+    smhiStations = j.station.filter(s => s.active && s.to > Date.now() - 3 * 3600e3).map(s => ({ id: s.key, name: s.name, lat: s.latitude, lon: s.longitude }));
+  }
+  const near = smhiStations.map(s => ({ ...s, dist: distKm(lat, lon, s.lat, s.lon) })).sort((a, b) => a.dist - b.dist).slice(0, 3).filter(s => s.dist <= 40);
+  for (const s of near) {
+    try {
+      const j = await getJSON(`https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/1/station/${s.id}/period/latest-hour/data.json`);
+      const v = j.value && j.value[j.value.length - 1];
+      if (v && v.value !== undefined && Date.now() - v.date < 3 * 3600e3) return { name: s.name.replace(/ A$| Aut$/, ""), dist: s.dist, temp: parseFloat(v.value), time: v.date };
+    } catch {}
+  }
+  return null;
+}
+/* Føles som (vindavkjøling) når Yr nå ikke dekker stedet. */
+function windChill(t, ms) {
+  if (t === null || ms === null || t > 10 || ms < 1.3) return t;
+  const v = Math.pow(ms * 3.6, 0.16);
+  return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
+}
+let obs = { now: null, station: null };
 
 async function placeName(lat, lon) {
   try {
@@ -537,6 +571,17 @@ function render() {
         </div>
       </div>
       <div class="now-grid">
+        ${(() => {
+          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station;
+          const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
+          const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
+              <div class="range">Yr nå, kl ${hh(real.time)}${stn ? `<br>${esc(stn.name)} ${f1(stn.temp)}° (målt kl ${hh(stn.time)}, ${f0(stn.dist)} km)` : ""}</div>`
+            : stn ? `<div class="v ${tclass(stn.temp)}">${f1(stn.temp)}<small>°</small></div><div class="range">${esc(stn.name)}, målt kl ${hh(stn.time)}, ${f0(stn.dist)} km unna</div>`
+            : `<div class="v">–</div><div class="range">${obsLoading ? "Henter …" : "Ingen måling for dette stedet"}</div>`;
+          return `<div><div class="lbl">Virkelig temp. nå</div>${realTxt}</div>
+            <div><div class="lbl">Føles som</div><div class="v ${tclass(feels)}">${f1(feels)}<small>°</small></div>
+              <div class="range">${real && real.feels !== null ? "Med vind og fuktighet, Yr nå" : "Med vindavkjøling"}</div></div>`;
+        })()}
         <div><div class="lbl">Vind</div><div class="v">${f1(now.wind && now.wind.avg)}<small>m/s</small></div>
           <div class="range">${now.wind ? f1(now.wind.min) + "–" + f1(now.wind.max) + " m/s" : "Ingen data"}</div></div>
         <div><div class="lbl">Nedbør neste time</div><div class="v">${f1(now.precip && now.precip.avg)}<small>mm</small></div>
@@ -676,7 +721,7 @@ function renderChart(rows) {
 }
 
 /* ---------- Lasting ---------- */
-let loadId = 0, manualRefresh = false;
+let loadId = 0, manualRefresh = false, obsLoading = false;
 async function load() {
   if (!place) return;
   const my = ++loadId;
@@ -689,6 +734,11 @@ async function load() {
     fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
       e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
   ];
+  obsLoading = true; obs = { now: null, station: null };
+  Promise.allSettled([
+    fetchNowcast(lat, lon).then(v => { if (my === loadId) obs.now = v; }),
+    fetchSmhiStation(lat, lon).then(v => { if (my === loadId) obs.station = v; }),
+  ]).then(() => { if (my === loadId) { obsLoading = false; if (SOURCES.some(s => status[s.id])) render(); } });
   const first = !SOURCES.some(s => status[s.id]);
   jobs.forEach(j => j.then(() => { if (my === loadId && first) { data = { ...fresh }; status = { ...st }; render(); } }));
   await Promise.all(jobs);
