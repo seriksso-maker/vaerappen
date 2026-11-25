@@ -1,3 +1,6 @@
 <resources>
-    <string name="widget_desc">Temperatur og snø der du er</string>
+    <string name="widget_desc_widget_info">Standard: temperatur og snø</string>
+    <string name="widget_desc_widget_info_small">Liten: bare temperatur</string>
+    <string name="widget_desc_widget_info_wide">Bred: nå og de neste timene</string>
+    <string name="widget_desc_widget_info_large">Stor: nå, neste timer og fem dager</string>
 </resources>
