@@ -120,6 +120,17 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .more-in { display: grid; gap: 12px; padding-top: 10px; }
 .more-in > .lbl .chip { text-transform: none; letter-spacing: 0; margin-left: 4px; }
 .more .now-grid { border-top: 0; padding-top: 0; }
+.mini.nt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mini.nt .chev { width: 14px; height: 14px; margin-left: auto; transition: transform .2s; }
+.mini.nt.open .chev { transform: rotate(180deg); }
+.ntpanel { display: grid; gap: 10px; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
+.ntsum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ntsum > div { min-width: 0; }
+.ntsum .lbl { letter-spacing: .03em; }
+.ntsum b { display: block; font-family: var(--display); font-size: min(1.15rem, 5.4vw); }
+.ntlist { display: grid; grid-template-columns: auto auto 1fr; gap: 4px 12px; white-space: nowrap; font-size: .88rem; }
+.ntlist .r { text-align: right; }
+.ntpanel .msg { font-size: .78rem; color: var(--muted); }
 .minis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .mini:only-child { grid-column: 1 / -1; }
 .mini { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
@@ -367,7 +378,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 35; // øk ved hver publisering, og i version.json
+const BUILD = 36; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -690,7 +701,22 @@ function renderPlace() {
   renderAlerts();
 }
 
-let nowMoreOpen = false;
+let nowMoreOpen = false, ntOpen = false;
+/* Mer info om Netatmo: hver stasjon med avstand, temperatur og når den målte. */
+function ntPanel(nt) {
+  const st = (nt.stations || []).slice().sort((a, b) => a.dist - b.dist);
+  const ts = st.map(x => x.temp), lo = ts.length ? Math.min(...ts) : null, hi = ts.length ? Math.max(...ts) : null;
+  const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? m + " min" : hh(t); };
+  return `<div class="ntpanel">
+    <div class="ntsum">
+      <div><span class="lbl">Midt</span><b class="${tclass(nt.median)}">${f1(nt.median)}°</b></div>
+      <div><span class="lbl">Kaldest</span><b class="${tclass(lo)}">${f1(lo)}°</b></div>
+      <div><span class="lbl">Varmest</span><b class="${tclass(hi)}">${f1(hi)}°</b></div>
+    </div>
+    <div class="ntlist">${st.map(x => `<span>${f1(x.dist)} km</span><span class="${tclass(x.temp)} r">${f1(x.temp)}°</span><span class="muted r">${ago(x.time)}</span>`).join("")}</div>
+    <div class="msg">${nt.count} offentlige Netatmo-stasjoner innen ${f0(Math.max(1, nt.maxDist))} km. Midtverdien brukes, så én stasjon i sola eller inntil en husvegg ikke drar tallet skjevt. Trykk på Netatmo-boksen igjen for å lukke.</div>
+  </div>`;
+}
 function render() {
   renderPlace();
   if (!SOURCES.some(s => status[s.id])) return;
@@ -717,13 +743,14 @@ function render() {
         ${(() => {
           const nt = obs.netatmo;
           if (!nt) return "";
-          return `<div class="mini nt" aria-label="Netatmo">
-            <div class="lbl"><span class="dot"></span>Netatmo</div>
+          return `<div class="mini nt${ntOpen ? " open" : ""}" id="ntBox" role="button" tabindex="0" aria-expanded="${ntOpen}" aria-label="Netatmo, trykk for mer info">
+            <div class="lbl"><span class="dot"></span>Netatmo<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
             <div class="mv ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div>
             <div class="ms">${nt.count} stasj. · ${f0(Math.max(1, nt.maxDist))} km</div>
           </div>`;
         })()}
       </div>
+      ${obs.netatmo && ntOpen ? ntPanel(obs.netatmo) : ""}
       <details class="more" id="nowMore"${nowMoreOpen ? " open" : ""}>
         <summary>Mer <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
         <div class="more-in">
@@ -750,6 +777,8 @@ function render() {
         </div>
       </details>`;
     $("nowMore").addEventListener("toggle", e => { nowMoreOpen = e.target.open; });
+    const nb = $("ntBox");
+    if (nb) { const tg = () => { ntOpen = !ntOpen; render(); }; nb.onclick = tg; nb.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tg(); } }; }
   }
 
   if ($("hours")) $("hours").innerHTML = rows.slice(0, 24).map(r => `
