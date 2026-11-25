@@ -97,7 +97,7 @@ h2 { font-size: 1rem; }
   border: 1px solid var(--line); background: var(--surface); color: var(--fg);
 }
 button.primary { font: inherit; font-weight: 600; padding: 0 16px; border-radius: 12px; border: 0; background: var(--accent); color: var(--bg); cursor: pointer; }
-.results { display: grid; gap: 6px; }
+.results { display: grid; gap: 6px; max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; }
 .results button {
   font: inherit; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--surface); color: var(--fg); cursor: pointer;
@@ -764,10 +764,10 @@ function locationHelp() {
   return "Tillat posisjon for denne siden i nettleseren, og trykk på posisjonsknappen.";
 }
 
-let geoFailed = false;
+let geoFailed = false, manualPick = false;
 /* Når GPS ikke virker: omtrentlig sted ut fra nettverket (IP). Kan bomme med mange mil på mobilnett. */
 async function ipFallback(userAsked) {
-  if (place && place.manual && !userAsked) { renderPlace(); return; }
+  if (manualPick && !userAsked) { renderPlace(); return; }
   try {
     const j = await getJSON("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=nb");
     if (typeof j.latitude === "number" && typeof j.longitude === "number") {
@@ -785,6 +785,7 @@ function locate(userAsked, retry) {
   const btn = $("geoBtn"); btn.classList.add("spin");
   if (!place || place.gps) $("placeSub").textContent = "Finner posisjonen din …";
   navigator.geolocation.getCurrentPosition(async pos => {
+    if (manualPick && !userAsked) { btn.classList.remove("spin"); return; }
     btn.classList.remove("spin"); showNotice(""); geoFailed = false;
     const lat = pos.coords.latitude, lon = pos.coords.longitude;
     const known = place && place.gps && Math.abs(place.lat - lat) < 0.01 && Math.abs(place.lon - lon) < 0.01;
@@ -832,7 +833,7 @@ try {
 applyTheme(false);
 
 /* ---------- Knapper ---------- */
-$("geoBtn").addEventListener("click", () => locate(true));
+$("geoBtn").addEventListener("click", () => { manualPick = false; locate(true); });
 $("refreshBtn").addEventListener("click", () => { manualRefresh = true; $("refreshBtn").classList.add("spin"); place && place.gps ? locate(true) : load(); });
 $("searchBtn").addEventListener("click", () => {
   const p = $("searchPanel"); p.hidden = !p.hidden;
@@ -842,24 +843,30 @@ $("searchBtn").addEventListener("click", () => {
 });
 function closeSearch() { $("searchPanel").hidden = true; $("searchBtn").classList.remove("on"); $("searchBtn").setAttribute("aria-expanded", "false"); $("results").innerHTML = ""; $("q").value = ""; $("q").blur(); }
 
-$("searchForm").addEventListener("submit", async ev => {
-  ev.preventDefault();
-  const q = $("q").value.trim(); if (!q) return;
+let searchId = 0, searchTimer;
+async function doSearch(q, fromSubmit) {
+  const my = ++searchId;
+  if (q.length < 2) { $("results").innerHTML = ""; return; }
   $("results").innerHTML = `<span class="muted small">Søker …</span>`;
   try {
-    const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=nb&format=json`);
+    const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=8&language=nb&format=json`);
+    if (my !== searchId) return;
     const res = d.results || [];
+    if (fromSubmit) $("q").blur(); // lukk tastaturet så treffene synes
     if (!res.length) { $("results").innerHTML = `<span class="muted small">Fant ikke «${esc(q)}». Prøv en annen skrivemåte eller et større sted i nærheten.</span>`; return; }
     $("results").innerHTML = res.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc([r.admin1, r.country].filter(Boolean).join(", "))}</span></button>`).join("");
     $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
       const r = res[+b.dataset.i];
-      closeSearch(); showNotice("");
+      closeSearch(); showNotice(""); manualPick = true;
       setPlace({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude, gps: false, manual: true });
     }));
   } catch (e) {
+    if (my !== searchId) return;
     $("results").innerHTML = `<span class="muted small">Stedsøket svarte ikke (${esc(e.message)}). Sjekk nettet og prøv igjen.</span>`;
   }
-});
+}
+$("searchForm").addEventListener("submit", ev => { ev.preventDefault(); clearTimeout(searchTimer); doSearch($("q").value.trim(), true); });
+$("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => doSearch($("q").value.trim(), false), 350); });
 
 window.addEventListener("scroll", () => $("bar").classList.toggle("scrolled", window.scrollY > 4), { passive: true });
 let lastW = window.innerWidth, rz;
@@ -867,7 +874,7 @@ window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() =
 
 /* Når appen hentes fram igjen: ny posisjon og nye tall hvis det er over 10 minutter siden. */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { place && !place.gps ? load() : locate(false); }
+  if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { manualPick ? load() : locate(false); }
 });
 
 
