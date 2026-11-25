@@ -102,7 +102,7 @@ async function pushRoute(request, url, env, cors) {
       lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100,
       name: String(body.name || "").slice(0, 60), app: String(body.app || "Sjekk været").slice(0, 40),
       url: /^https:\/\/seriksso-maker\.github\.io\//.test(body.url || "") ? body.url : PUSH_SUBJECT,
-      snow: clampNum(body.snow, 1, 100, 10), cold: clampNum(body.cold, -50, 0, -20),
+      snow: clampNum(body.snow, 1, 100, 5), cold: clampNum(body.cold, -50, 0, -20),
       last: old.last || {},
     };
     await env.TOKENS.put("subs", JSON.stringify(subs));
