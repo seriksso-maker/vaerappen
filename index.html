@@ -120,7 +120,11 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .more-in { display: grid; gap: 12px; padding-top: 10px; }
 .more-in > .lbl .chip { text-transform: none; letter-spacing: 0; margin-left: 4px; }
 .more .now-grid { border-top: 0; padding-top: 0; }
-.mini.nt { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mini.nt.off { cursor: default; opacity: .75; }
+.mini.nt, .mini.snow { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.mini.snow .chev { width: 14px; height: 14px; margin-left: auto; transition: transform .2s; }
+.mini.snow.open .chev { transform: rotate(180deg); }
+.ntpanel.snowpanel { border-color: var(--snow); }
 .mini.nt .chev { width: 14px; height: 14px; margin-left: auto; transition: transform .2s; }
 .mini.nt.open .chev { transform: rotate(180deg); }
 .ntpanel { display: grid; gap: 10px; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; font-variant-numeric: tabular-nums; }
@@ -205,7 +209,8 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .sdet .sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
 .sdet .sgrid b { display: block; font-family: var(--display); font-size: 1.1rem; }
 .sdet h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 500; margin: 0; }
-.sblk { display: grid; grid-template-columns: 44px 1fr 52px 48px; align-items: center; gap: 8px; font-size: .85rem; }
+.sblk { display: grid; grid-template-columns: auto minmax(24px, 1fr) auto auto; align-items: center; gap: 8px; font-size: .85rem; white-space: nowrap; }
+.sblk .r { min-width: 3.2em; }
 .sblk .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .sblk .bar i { display: block; height: 100%; background: var(--snow); border-radius: 4px; }
 .sblk .r { text-align: right; }
@@ -378,7 +383,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 37; // øk ved hver publisering, og i version.json
+const BUILD = 39; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -498,8 +503,17 @@ function windChill(t, ms) {
 const NETATMO_URL = "https://netatmo-vaer.seriksso.workers.dev/";
 async function fetchNetatmo(lat, lon) {
   if (!NETATMO_URL) return null;
-  const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=3`);
-  return j && j.count ? j : null;
+  // Siste gode svar huskes, så boksen ikke forsvinner når Netatmo har driftsproblemer.
+  const key = "snitt.ntLast";
+  try {
+    const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=3`);
+    if (j && j.count) { store.set(key, { lat, lon, at: Date.now(), j }); return j; }
+    return null;
+  } catch (e) {
+    const last = store.get(key, null);
+    if (last && Date.now() - last.at < 3 * 3600e3 && Math.abs(last.lat - lat) < 0.02 && Math.abs(last.lon - lon) < 0.04) return { ...last.j, stale: true, staleAt: last.at };
+    return { error: true };
+  }
 }
 let obs = { now: null, station: null, netatmo: null };
 
@@ -730,7 +744,35 @@ function renderPlace() {
   renderAlerts();
 }
 
-let nowMoreOpen = false, ntOpen = false;
+let nowMoreOpen = false, openMini = null;
+/* Mer info om snø: neste 24 timer per 3 timer, snødybde, nullgradersgrense og hva hver kilde venter. */
+function snowPanel(t0) {
+  const src = active(), to = t0 + 24 * H;
+  const s24 = windowAgg(t0, to, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
+  const vals = src.map(x => valueAt(x, t0));
+  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { fl: Math.max(0, v.fl) } : null), "fl");
+  const blocks = [];
+  for (let t = t0; t < to; t += 3 * H) {
+    const sn = aggregate(src.map(x => ({ v: windowSum(data[x.id], t, t + 3 * H, "snow") })), "v");
+    const tp = aggregate(src.map(x => valueAt(x, t)), "temp");
+    if (sn || tp) blocks.push({ t, sn: sn ? sn.avg : null, tp: tp ? tp.avg : null });
+  }
+  const bmax = Math.max(1, ...blocks.map(b => b.sn || 0));
+  const per = src.map(x => ({ name: x.name, v: windowSum(data[x.id], t0, to, "snow") })).filter(x => x.v !== null).sort((a, b) => b.v - a.v);
+  return `<div class="ntpanel snowpanel">
+    <div class="ntsum">
+      <div><span class="lbl">24 t</span><b>${s24 ? f1(s24.avg) : "–"} cm</b></div>
+      <div><span class="lbl">7 døgn</span><b>${s7 ? f1(s7.avg) : "–"} cm</b></div>
+      <div><span class="lbl">Dybde</span><b>${depth ? f0(depth.avg) : "–"} cm</b></div>
+    </div>
+    <div class="msg">${fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken." : `Nullgradersgrense ca. ${f0(Math.round(fl.avg / 10) * 10)} moh.`) : ""}${s24 && s24.n > 1 ? ` Kildene spriker fra ${f1(s24.min)} til ${f1(s24.max)} cm.` : ""}</div>
+    ${blocks.length ? `<div style="display:grid;gap:6px">${blocks.map(b => `<div class="sblk"><span>kl ${String(new Date(b.t).getHours()).padStart(2, "0")}</span>
+      <span class="bar"><i style="width:${b.sn ? Math.max(3, 100 * b.sn / bmax) : 0}%"></i></span>
+      <span class="r">${b.sn === null ? "–" : f1(b.sn) + " cm"}</span><span class="r ${tclass(b.tp)}">${b.tp === null ? "–" : f0(b.tp) + "°"}</span></div>`).join("")}</div>` : ""}
+    ${per.length ? `<div class="ssrc">${per.map(x => `<span>${esc(x.name)}</span><span class="r">${f1(x.v)} cm</span>`).join("")}</div>` : ""}
+    <div class="msg">Flere dager finner du i Snø-kortet lenger ned. Trykk på Snø-boksen igjen for å lukke.</div>
+  </div>`;
+}
 /* Mer info om Netatmo: hver stasjon med avstand, temperatur og når den målte. */
 function ntPanel(nt) {
   const st = (nt.stations || []).slice().sort((a, b) => a.dist - b.dist);
@@ -743,6 +785,7 @@ function ntPanel(nt) {
       <div><span class="lbl">Varmest</span><b class="${tclass(hi)}">${f1(hi)}°</b></div>
     </div>
     <div class="ntlist">${st.map(x => `<span>${f1(x.dist)} km</span><span class="${tclass(x.temp)} r">${f1(x.temp)}°</span><span class="muted r">${ago(x.time)}</span>`).join("")}</div>
+    ${nt.stale ? `<div class="msg">Netatmo svarer ikke akkurat nå, så dette er siste kjente måling fra kl ${hh(nt.staleAt)}.</div>` : ""}
     <div class="msg">${nt.count} offentlige Netatmo-stasjoner innen ${f0(Math.max(1, nt.maxDist))} km. Midtverdien brukes, så én stasjon i sola eller inntil en husvegg ikke drar tallet skjevt. Trykk på Netatmo-boksen igjen for å lukke.</div>
   </div>`;
 }
@@ -764,29 +807,34 @@ function render() {
         <div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div>
       </div>
       <div class="minis">
-        <div class="mini snow" aria-label="Snø">
-          <div class="lbl">${FLAKE}Snø 24 t</div>
+        <div class="mini snow${openMini === "snow" ? " open" : ""}" id="snowBox" role="button" tabindex="0" aria-expanded="${openMini === "snow"}" aria-label="Snø, trykk for mer info">
+          <div class="lbl">${FLAKE}Snø 24 t<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
           <div class="mv">${s24 ? f1(s24.avg) : "–"}<small>cm</small></div>
           <div class="ms">${depthNow ? "Dybde " + f0(depthNow.avg) + " cm" : "Dybde ukjent"}</div>
         </div>
         ${(() => {
           const nt = obs.netatmo;
           if (!nt) return "";
-          return `<div class="mini nt${ntOpen ? " open" : ""}" id="ntBox" role="button" tabindex="0" aria-expanded="${ntOpen}" aria-label="Netatmo, trykk for mer info">
+          if (nt.error) return `<div class="mini nt off" aria-label="Netatmo">
+            <div class="lbl"><span class="dot"></span>Netatmo</div>
+            <div class="mv">–</div>
+            <div class="ms">Netatmo svarer ikke nå</div>
+          </div>`;
+          return `<div class="mini nt${openMini === "nt" ? " open" : ""}" id="ntBox" role="button" tabindex="0" aria-expanded="${openMini === "nt"}" aria-label="Netatmo, trykk for mer info">
             <div class="lbl"><span class="dot"></span>Netatmo<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
             <div class="mv ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div>
-            <div class="ms">${nt.count} stasj. · ${f0(Math.max(1, nt.maxDist))} km</div>
+            <div class="ms">${nt.stale ? `Sist kjent kl ${hh(nt.staleAt)}` : `${nt.count} stasj. · ${f0(Math.max(1, nt.maxDist))} km`}</div>
           </div>`;
         })()}
       </div>
-      ${obs.netatmo && ntOpen ? ntPanel(obs.netatmo) : ""}
+      ${openMini === "nt" && obs.netatmo && !obs.netatmo.error ? ntPanel(obs.netatmo) : openMini === "snow" ? snowPanel(t0) : ""}
       <details class="more" id="nowMore"${nowMoreOpen ? " open" : ""}>
         <summary>Mer <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
         <div class="more-in">
         <div class="lbl">Kl ${hh(t0)} · snitt av ${now.temp.n} kilder · fra ${f1(now.temp.min)}° til ${f1(now.temp.max)}° <span class="chip ${chip[0]}">${chip[1]}</span></div>
       <div class="now-grid">
         ${(() => {
-          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo;
+          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo && !obs.netatmo.error ? obs.netatmo : null;
           const ntTxt = "";
           const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
           const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
@@ -806,8 +854,11 @@ function render() {
         </div>
       </details>`;
     $("nowMore").addEventListener("toggle", e => { nowMoreOpen = e.target.open; });
-    const nb = $("ntBox");
-    if (nb) { const tg = () => { ntOpen = !ntOpen; render(); }; nb.onclick = tg; nb.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tg(); } }; }
+    [["ntBox", "nt"], ["snowBox", "snow"]].forEach(([id, k]) => {
+      const el = $(id); if (!el) return;
+      const tg = () => { openMini = openMini === k ? null : k; render(); };
+      el.onclick = tg; el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tg(); } };
+    });
   }
 
   if ($("hours")) $("hours").innerHTML = rows.slice(0, 24).map(r => `
