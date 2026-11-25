@@ -1,6 +1,6 @@
 // Holder selve appen i hurtigbuffer så den starter raskt og uten nett.
 // Værdata hentes alltid fra nettet og lagres ikke her.
-const CACHE = "sjekkvaeret-v11";
+const CACHE = "sjekkvaeret-v12";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
