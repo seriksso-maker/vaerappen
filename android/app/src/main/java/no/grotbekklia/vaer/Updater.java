@@ -2,28 +2,20 @@ package no.grotbekklia.vaer;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.PendingIntent;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInstaller;
 import android.net.Uri;
-import android.os.Build;
-import android.provider.Settings;
 
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * Sjekker GitHub for nyere versjon av appen. Finnes det, spør appen om du vil oppdatere,
- * laster ned APK-en og åpner Androids installasjonsvindu, så du bare trykker «Oppdater».
+ * Sjekker GitHub for nyere versjon av appen. Finnes det, sier appen fra og åpner nedlastingen
+ * i nettleseren. (Å installere fra appen selv blir stoppet av Play Protect.)
  */
 public final class Updater {
     static final String LATEST = "https://github.com/seriksso-maker/vaerappen/releases/latest";
-    static final String ACTION_DONE = "no.grotbekklia.vaer.INSTALL_DONE";
 
     static class Release { int build; String url; }
 
@@ -74,101 +66,20 @@ public final class Updater {
                 if (a.isFinishing()) return;
                 new AlertDialog.Builder(a)
                         .setTitle("Ny versjon av " + BuildConfig.APP_NAME)
-                        .setMessage("Det finnes en ny versjon av appen. Vil du oppdatere nå? Det tar et halvt minutt.")
-                        .setPositiveButton("Oppdater", (d, w) -> start(a, r))
+                        .setMessage("Det finnes en ny versjon av appen. Trykk «Last ned», åpne filen når den er lastet ned, og trykk Installer.")
+                        .setPositiveButton("Last ned", (d, w) -> start(a, r))
                         .setNegativeButton("Senere", (d, w) -> prefs(a).edit().putLong("later", System.currentTimeMillis()).apply())
                         .show();
             });
         }).start();
     }
 
-    static Release pending;
-
+    /** Åpner nedlastingen i nettleseren. Du installerer filen derfra, som første gang. */
     static void start(Activity a, Release r) {
-        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
-            pending = r;
-            new AlertDialog.Builder(a)
-                    .setTitle("Én gang: gi appen lov")
-                    .setMessage("Første gang må du gi " + BuildConfig.APP_NAME + " lov til å installere oppdateringer. "
-                            + "Slå på «Tillat fra denne kilden» på neste skjerm, og trykk tilbake-pilen.")
-                    .setPositiveButton("Fortsett", (d, w) -> a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:" + a.getPackageName()))))
-                    .setNegativeButton("Avbryt", null)
-                    .show();
-            return;
-        }
-        download(a, r);
+        try {
+            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(r.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {}
     }
 
-    /** Kalles fra onResume: fortsett hvis brukeren nettopp ga lov. */
-    static void resume(Activity a) {
-        if (pending == null) return;
-        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) return;
-        Release r = pending;
-        pending = null;
-        download(a, r);
-    }
-
-    static void download(Activity a, Release r) {
-        AlertDialog wait = new AlertDialog.Builder(a)
-                .setTitle("Oppdaterer")
-                .setMessage("Laster ned ny versjon …")
-                .setCancelable(false)
-                .show();
-        new Thread(() -> {
-            String err = null;
-            try {
-                PackageInstaller pi = a.getPackageManager().getPackageInstaller();
-                PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                sp.setAppPackageName(a.getPackageName());
-                if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
-                int id = pi.createSession(sp);
-                try (PackageInstaller.Session s = pi.openSession(id)) {
-                    HttpURLConnection c = (HttpURLConnection) new URL(r.url).openConnection();
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(30000);
-                    c.setRequestProperty("User-Agent", Forecast.UA);
-                    c.setInstanceFollowRedirects(true);
-                    try (InputStream in = c.getInputStream(); OutputStream out = s.openWrite("app.apk", 0, -1)) {
-                        byte[] b = new byte[65536];
-                        int n;
-                        while ((n = in.read(b)) > 0) out.write(b, 0, n);
-                        s.fsync(out);
-                    } finally {
-                        c.disconnect();
-                    }
-                    Intent done = new Intent(a, InstallReceiver.class).setAction(ACTION_DONE);
-                    int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-                    s.commit(PendingIntent.getBroadcast(a, id, done, flags).getIntentSender());
-                }
-            } catch (Exception e) {
-                android.util.Log.w("Updater", "nedlasting feilet", e);
-                err = e.getMessage();
-            }
-            final String fe = err;
-            a.runOnUiThread(() -> {
-                try { wait.dismiss(); } catch (Exception ignored) {}
-                if (fe != null) {
-                    new AlertDialog.Builder(a).setTitle("Oppdateringen gikk ikke")
-                            .setMessage("Prøv igjen senere, eller last ned appen på nytt fra lenken du fikk. (" + fe + ")")
-                            .setPositiveButton("OK", null).show();
-                }
-            });
-        }).start();
-    }
-
-    /** Får svar fra Android under installasjonen, og viser bekreftelsesvinduet. */
-    public static class InstallReceiver extends BroadcastReceiver {
-        @Override
-        public void onReceive(Context c, Intent i) {
-            int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) {
-                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    c.startActivity(confirm);
-                }
-            }
-        }
-    }
+    static void resume(Activity a) {}
 }
