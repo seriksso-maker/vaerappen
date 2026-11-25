@@ -25,6 +25,10 @@ android {
             storePassword "FJERNET"
             keyAlias "vaer"
             keyPassword "FJERNET"
+            // Alle signaturtyper, for å være kompatibel med flest mulig installasjonsprogrammer
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
         }
     }
 
