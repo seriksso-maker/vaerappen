@@ -4,7 +4,7 @@
 // tjenesten holder nøklene hemmelig, henter utetemperatur fra offentlige
 // Netatmo-stasjoner rundt et punkt og gir appen bare tallene.
 //
-// GET /?lat=60.39&lon=5.32  ->  { count, median, nearest: {temp, dist, time}, stations: [...] }
+// GET /?lat=60.39&lon=5.32&radius=3  ->  { count, median, nearest: {temp, dist, time}, stations: [...] }
 //
 // Innstillinger i Cloudflare (Settings -> Variables):
 //   NETATMO_CLIENT_ID       (hemmelig)
@@ -32,10 +32,12 @@ export default {
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
       return json({ error: "Mangler gyldig lat og lon" }, 400, cors);
     }
+    // Rekkevidde i km (standard 3, maks 15). Stasjoner innenfor tas med; er det færre enn 3, brukes de 8 nærmeste.
+    const radius = Math.min(15, Math.max(0.5, parseFloat(url.searchParams.get("radius")) || 3));
 
     // Rund av til ca. 1 km, så nærliggende forespørsler deler svar og vi holder oss under Netatmos grenser.
     const rlat = Math.round(lat * 100) / 100, rlon = Math.round(lon * 50) / 50;
-    const cacheKey = new Request(`https://netatmo-cache.local/?lat=${rlat}&lon=${rlon}`);
+    const cacheKey = new Request(`https://netatmo-cache.local/?lat=${rlat}&lon=${rlon}&r=${radius}`);
     const cache = caches.default;
     const hit = await cache.match(cacheKey);
     if (hit) return withHeaders(hit, cors);
@@ -43,11 +45,11 @@ export default {
     try {
       const token = await accessToken(env);
       let stations = [];
-      for (const d of [0.05, 0.15]) { // ca. 5 km, så ca. 15 km hvis det er få stasjoner
+      for (const d of [Math.max(0.05, radius / 100), 0.15]) { // litt større enn rekkevidden, så ca. 15 km hvis det er få stasjoner
         stations = await publicTemps(token, lat, lon, d);
         if (stations.length >= 3) break;
       }
-      const result = summarize(stations, lat, lon);
+      const result = summarize(stations, lat, lon, radius);
       const res = json(result, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
       ctx.waitUntil(cache.put(cacheKey, res.clone()));
       return withHeaders(res, cors);
@@ -114,12 +116,13 @@ export function parseStations(body) {
   return out;
 }
 
-export function summarize(stations, lat, lon) {
-  const fresh = stations
+export function summarize(stations, lat, lon, radius = 3) {
+  const all = stations
     .filter(s => Date.now() - s.time < 2 * 3600e3)
     .map(s => ({ ...s, dist: distKm(lat, lon, s.lat, s.lon) }))
-    .sort((a, b) => a.dist - b.dist)
-    .slice(0, 8);
+    .sort((a, b) => a.dist - b.dist);
+  const inside = all.filter(s => s.dist <= radius);
+  const fresh = (inside.length >= 3 ? inside : all.slice(0, 8)).slice(0, 40);
   if (!fresh.length) return { count: 0 };
   const temps = fresh.map(s => s.temp).sort((a, b) => a - b);
   const mid = Math.floor(temps.length / 2);
@@ -127,6 +130,7 @@ export function summarize(stations, lat, lon) {
   const round = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
   return {
     count: fresh.length,
+    radius,
     median: round(median),
     nearest: { temp: fresh[0].temp, dist: round(fresh[0].dist), time: fresh[0].time },
     maxDist: round(fresh[fresh.length - 1].dist),
