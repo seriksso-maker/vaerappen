@@ -232,11 +232,11 @@ footer a { color: var(--accent); }
   </div>
 </div>
 <script>
-  /* Skjul oppstartsbildet etter 5 sekunder uansett hva som skjer i resten av appen. */
+  /* Skjul oppstartsbildet etter 3 sekunder uansett hva som skjer i resten av appen. */
   (function () {
     function hide() { var sp = document.getElementById("splash"); if (!sp) return; sp.className += " gone"; setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 600); }
-    setTimeout(hide, 5000);
-    window.addEventListener("error", function () { setTimeout(hide, 5000); });
+    setTimeout(hide, 3000);
+    window.addEventListener("error", function () { setTimeout(hide, 3000); });
   })();
 </script>
 <div class="bar" id="bar">
