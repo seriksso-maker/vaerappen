@@ -378,7 +378,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 37; // øk ved hver publisering, og i version.json
+const BUILD = 38; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -597,7 +597,9 @@ const APP_NAME = "Brattskog-vær";
 let alertCfg = store.get("brattskog.alerts", { on: false, snow: 5, cold: -20, place: null });
 if (alertCfg.snow === 10 && !alertCfg.v) { alertCfg.snow = 5; alertCfg.v = 2; }
 let alertMsg = ["", ""];
-const pushOk = () => !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+/* I Android-appen sendes varslene av appen selv, ikke via nettleseren */
+const nativeAlerts = () => { try { return !!(window.AndroidApp && typeof window.AndroidApp.setAlerts === "function"); } catch { return false; } };
+const pushOk = () => nativeAlerts() || !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 function b64uToU8(s) { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
 async function pushSub(create) {
   const reg = await navigator.serviceWorker.ready;
@@ -615,6 +617,12 @@ async function pushPost(path, body) {
   return j;
 }
 async function saveAlerts() {
+  if (nativeAlerts()) {
+    const p = alertCfg.place;
+    if (!window.AndroidApp.setAlerts(JSON.stringify({ on: true, lat: p.lat, lon: p.lon, name: p.name, snow: alertCfg.snow, cold: alertCfg.cold }))) throw new Error("appen tok ikke imot innstillingene");
+    store.set("snitt.alerts", alertCfg);
+    return;
+  }
   const sub = await pushSub(true), p = alertCfg.place;
   await pushPost("sub", { sub: sub.toJSON(), lat: p.lat, lon: p.lon, name: p.name, app: APP_NAME, url: location.href.split(/[?#]/)[0], snow: alertCfg.snow, cold: alertCfg.cold });
   store.set("brattskog.alerts", alertCfg);
@@ -628,6 +636,10 @@ async function alertAction(fn, okText) {
 const placeSnap = () => place ? { lat: place.lat, lon: place.lon, name: place.name } : null;
 function renderAlerts() {
   const el = $("alerts"); if (!el) return;
+  if (!pushOk() && window.AndroidApp) {
+    el.innerHTML = `<div class="msg">Last ned den nyeste versjonen av Android-appen for å få varsler.</div>`;
+    return;
+  }
   if (!pushOk()) {
     el.innerHTML = `<div class="msg">Varsler virker i Chrome på Android. Åpne appen i Chrome (ikke i Messenger), gjerne lagt til på startskjermen.</div>`;
     return;
@@ -652,17 +664,29 @@ function renderAlerts() {
   if (alertMsg[0]) el.insertAdjacentHTML("beforeend", `<div class="msg ${alertMsg[1]}">${esc(alertMsg[0])}</div>`);
   const on = $("alOn"), off = $("alOff"), test = $("alTest"), mv = $("alMove"), sn = $("alSnow"), cd = $("alCold");
   if (on) on.onclick = async () => {
+    if (nativeAlerts()) {
+      alertCfg.place = placeSnap();
+      await alertAction(async () => { await saveAlerts(); alertCfg.on = true; store.set("snitt.alerts", alertCfg); },
+        window.AndroidApp.canNotify() ? "Varsler er slått på." : "Varsler er slått på. Trykk «Tillat» når telefonen spør om varsler.");
+      return;
+    }
     const perm = await Notification.requestPermission();
     if (perm !== "granted") { alertMsg = ["Varsler er blokkert. Tillat varsler for denne siden i Chrome (⋮ → Innstillinger → Nettstedsinnstillinger → Varsler).", "err"]; renderAlerts(); return; }
     alertCfg.place = placeSnap();
     await alertAction(async () => { await saveAlerts(); alertCfg.on = true; store.set("brattskog.alerts", alertCfg); }, "Varsler er slått på.");
   };
   if (off) off.onclick = () => alertAction(async () => {
+    if (nativeAlerts()) { window.AndroidApp.setAlerts(JSON.stringify({ on: false })); alertCfg.on = false; store.set("snitt.alerts", alertCfg); return; }
     const sub = await pushSub(false);
     if (sub) { await pushPost("unsub", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
     alertCfg.on = false; store.set("brattskog.alerts", alertCfg);
   }, "Varsler er slått av.");
-  if (test) test.onclick = () => alertAction(async () => { const sub = await pushSub(true); await pushPost("test", { endpoint: sub.endpoint }); }, "Testvarsel sendt. Det skal komme om noen sekunder.");
+  if (test) test.onclick = () => alertAction(async () => {
+    if (nativeAlerts()) {
+      if (!window.AndroidApp.canNotify()) throw new Error("telefonen har blokkert varsler. Gå til Innstillinger → Apper → " + APP_NAME + " → Varsler og slå dem på");
+      window.AndroidApp.testAlert(); return;
+    }
+    const sub = await pushSub(true); await pushPost("test", { endpoint: sub.endpoint }); }, "Testvarsel sendt. Det skal komme om noen sekunder.");
   if (mv) mv.onclick = () => { alertCfg.place = placeSnap(); alertAction(saveAlerts, `Varsler gjelder nå for ${cur.name}.`); };
   const change = () => {
     const a = Math.round(+sn.value), b = Math.round(+cd.value);
@@ -673,6 +697,11 @@ function renderAlerts() {
   if (sn) sn.onchange = change;
   if (cd) cd.onchange = change;
 }
+
+window.onAndroidNotify = ok => {
+  alertMsg = ok ? ["Varsler er slått på. Du skal ha fått et testvarsel.", ""] : ["Telefonen blokkerer varsler. Gå til Innstillinger → Apper → " + APP_NAME + " → Varsler og slå dem på.", "err"];
+  renderAlerts();
+};
 
 /* Android-appen: send sted og snitt til widgeten på hjemskjermen */
 let androidKey = "";
