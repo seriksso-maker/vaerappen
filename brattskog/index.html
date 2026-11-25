@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Brattskog-vær</title>
+<link rel="preload" href="splash.jpg" as="image">
 <meta name="description" content="Snittet av værvarslene fra Yr, SMHI, ECMWF og flere, der du er.">
 <meta name="theme-color" content="#eef3f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f171e" media="(prefers-color-scheme: dark)">
@@ -195,22 +196,15 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .src.avg { border-top: 2px solid var(--fg); }
 
 .splash {
-  position: fixed; inset: 0; z-index: 100; background: var(--accent); color: #fff;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  position: fixed; inset: 0; z-index: 100; background: #0b1520 url("splash.jpg") center 40% / cover no-repeat; color: #fff;
   transition: opacity .45s ease, visibility .45s;
 }
 .splash.gone { opacity: 0; visibility: hidden; }
-.splash-in { display: grid; justify-items: center; gap: 10px; text-align: center; }
-.splash-in img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
-.splash-name { font-family: var(--display); font-weight: 700; font-size: 2rem; letter-spacing: -.01em; }
-.splash-sub { font-size: .95rem; opacity: .85; }
-.splash-foot { position: absolute; bottom: calc(32px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; font-size: .85rem; display: grid; gap: 2px; opacity: .9; }
-:root[data-theme="dark"] .splash { background: #12324d; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .splash { background: #12324d; } }
+.splash-foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 16px calc(28px + env(safe-area-inset-bottom, 0px)); text-align: center; font-size: .95rem; display: grid; gap: 4px; background: linear-gradient(to top, rgba(5,12,20,.85), rgba(5,12,20,0)); text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.splash-foot .ver { font-size: .85rem; opacity: .85; }
 @media (prefers-reduced-motion: no-preference) {
-  .splash-in { animation: pop .6s ease-out both; }
-  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+  .splash-foot { animation: pop .8s ease-out both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 }
 .inapp { background: var(--surface); border: 1px solid var(--warm); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; font-size: .9rem; }
 .inapp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -226,15 +220,10 @@ footer a { color: var(--accent); }
 </style>
 </head>
 <body>
-<div class="splash" id="splash" role="status" aria-label="Brattskog-vær, versjon 1.0, utviklet av Grøtbekklia AS">
-  <div class="splash-in">
-    <img src="icon-192.png" alt="" width="96" height="96">
-    <div class="splash-name">Brattskog-vær</div>
-    <div class="splash-sub">Snittet av åtte værvarsler</div>
-  </div>
+<div class="splash" id="splash" role="status" aria-label="Brattskog-vær, utviklet av Grøtbekklia AS">
   <div class="splash-foot">
     <div>Utviklet av <b>Grøtbekklia AS</b></div>
-    <div>Versjon 1.0</div>
+    <div class="ver" id="splashVer">Versjon 1.0</div>
   </div>
 </div>
 <script>
@@ -336,7 +325,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 21; // øk ved hver publisering, og i version.json
+const BUILD = 22; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -972,6 +961,7 @@ async function checkUpdate() {
   } catch {}
 }
 $("build").textContent = BUILD;
+if ($("splashVer")) $("splashVer").textContent = `Versjon 1.0 · oppdatering ${BUILD}`;
 checkUpdate();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
 
