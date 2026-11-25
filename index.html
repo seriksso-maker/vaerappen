@@ -1052,6 +1052,7 @@ function locate(userAsked, retry) {
     setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true }, { force: userAsked });
     const nm = await placeName(lat, lon);
     if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
+    startFollow();
   }, err => {
     // Tidsavbrudd eller ingen posisjon: prøv én gang til med GPS, som kan ta litt lenger tid.
     if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
@@ -1061,6 +1062,26 @@ function locate(userAsked, retry) {
     ipFallback(userAsked);
   }, retry ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60e3 });
 }
+
+/* Følg posisjonen mens appen er åpen (f.eks. i bil): nytt sted og nytt vær når du har flyttet deg minst 3 km,
+   høyst hvert 2. minutt. Stopper når du har valgt et fast sted eller appen ligger i bakgrunnen. */
+let watchId = null, lastFollow = 0;
+const FOLLOW_KM = 3;
+function kmBetween(a, b, c, d) { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; }
+function startFollow() {
+  if (watchId !== null || !navigator.geolocation || manualPick || !place || !place.gps) return;
+  watchId = navigator.geolocation.watchPosition(async pos => {
+    if (manualPick || !place || !place.gps) { stopFollow(); return; }
+    if (document.visibilityState !== "visible") return;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    if (kmBetween(place.lat, place.lon, lat, lon) < FOLLOW_KM || Date.now() - lastFollow < 120e3) return;
+    lastFollow = Date.now();
+    setPlace({ name: "Oppdaterer sted …", detail: "", lat, lon, gps: true });
+    const nm = await placeName(lat, lon);
+    if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 60e3, timeout: 120e3 });
+}
+function stopFollow() { if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
 
 /* ---------- Tema: følger telefonen, lyst eller mørkt ---------- */
 const THEMES = {
@@ -1144,7 +1165,7 @@ async function doSearch(q, fromSubmit) {
   $("results").innerHTML = res.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc(r.detail)}</span></button>`).join("");
   $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
     const r = res[+b.dataset.i];
-    closeSearch(); showNotice(""); manualPick = true;
+    closeSearch(); showNotice(""); manualPick = true; stopFollow();
     setPlace({ name: r.name, detail: r.detail, lat: r.lat, lon: r.lon, gps: false, manual: true });
   }));
 }
@@ -1158,7 +1179,9 @@ window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() =
 
 /* Når appen hentes fram igjen: ny posisjon og nye tall hvis det er over 10 minutter siden. */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { manualPick ? load() : locate(false); }
+  if (document.visibilityState !== "visible") { stopFollow(); return; }
+  if (Date.now() - lastLoad > 10 * 60e3) { manualPick ? load() : locate(false); }
+  else startFollow();
 });
 
 
