@@ -1,0 +1,9 @@
+name = "netatmo-vaer"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Lag et KV-område som heter TOKENS i Cloudflare og lim inn id-en her
+# (bare hvis du bruker wrangler på kommandolinja; i nettleseren kobler du det under Settings -> Bindings).
+[[kv_namespaces]]
+binding = "TOKENS"
+id = "SETT_INN_KV_ID"
