@@ -30,8 +30,9 @@ final class Forecast {
     double temp = Double.NaN;   // snitt, °C
     double snow = Double.NaN;   // snitt, cm neste 24 t
     String symbol;              // MET-symbolkode, f.eks. "lightsnow"
+    double minTemp = Double.NaN; // snitt av laveste temperatur neste 24 t
 
-    private static class Src { Double temp; Double snow; String symbol; }
+    private static class Src { Double temp; Double snow; String symbol; Double minTemp; }
 
     static long nextHour(long now) { return (now / H + 1) * H; }
 
@@ -69,13 +70,15 @@ final class Forecast {
             if (l != null) all.addAll(l);
         } catch (Exception ignored) {}
         ex.shutdownNow();
-        double ts = 0, ss = 0; int tn = 0, sn = 0;
+        double ts = 0, ss = 0, ms = 0; int tn = 0, sn = 0, mn = 0;
         for (Src s : all) {
+            if (s.minTemp != null) { ms += s.minTemp; mn++; }
             if (s.temp != null) { ts += s.temp; tn++; }
             if (s.snow != null) { ss += s.snow; sn++; }
         }
         if (tn > 0) f.temp = ts / tn;
         if (sn > 0) f.snow = ss / sn;
+        if (mn > 0) f.minTemp = ms / mn;
         return f;
     }
 
@@ -90,7 +93,7 @@ final class Forecast {
         JSONObject d = new JSONObject(get("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=" + la + "&lon=" + lo));
         JSONArray ts = d.getJSONObject("properties").getJSONArray("timeseries");
         Src s = new Src();
-        double snow = 0; int hours = 0;
+        double snow = 0, min = Double.POSITIVE_INFINITY; int hours = 0;
         for (int i = 0; i < ts.length(); i++) {
             JSONObject e = ts.getJSONObject(i);
             long t = Instant.parse(e.getString("time")).toEpochMilli();
@@ -99,6 +102,10 @@ final class Forecast {
             if (t == t0) {
                 s.temp = data.getJSONObject("instant").getJSONObject("details").getDouble("air_temperature");
                 if (n1 != null) s.symbol = n1.getJSONObject("summary").optString("symbol_code", null);
+            }
+            if (t >= t0 && t < t0 + 24 * H) {
+                double at = data.getJSONObject("instant").getJSONObject("details").optDouble("air_temperature", Double.NaN);
+                if (!Double.isNaN(at)) min = Math.min(min, at);
             }
             if (t >= t0 && t < t0 + 24 * H && n1 != null) {
                 String sym = n1.getJSONObject("summary").optString("symbol_code", "");
@@ -112,6 +119,7 @@ final class Forecast {
             if (n1 != null) s.symbol = n1.getJSONObject("summary").optString("symbol_code", null);
         }
         if (hours >= 20) s.snow = snow;
+        if (min != Double.POSITIVE_INFINITY) s.minTemp = min;
         return s;
     }
 
@@ -126,13 +134,15 @@ final class Forecast {
         for (String m : OM_MODELS.split(",")) {
             JSONArray T = h.optJSONArray("temperature_2m_" + m), S = h.optJSONArray("snowfall_" + m);
             Src s = new Src();
-            double snow = 0; int hours = 0;
+            double snow = 0, min = Double.POSITIVE_INFINITY; int hours = 0;
             for (int i = 0; i < tt.length; i++) {
                 if (T != null && tt[i] == t0 && !T.isNull(i)) s.temp = T.getDouble(i);
+                if (T != null && tt[i] >= t0 && tt[i] < t0 + 24 * H && !T.isNull(i)) min = Math.min(min, T.getDouble(i));
                 // snowfall gjelder timen før tidspunktet
                 if (S != null && tt[i] > t0 && tt[i] <= t0 + 24 * H && !S.isNull(i)) { snow += S.getDouble(i); hours++; }
             }
             if (hours >= 20) s.snow = snow;
+            if (min != Double.POSITIVE_INFINITY) s.minTemp = min;
             if (s.temp != null || s.snow != null) out.add(s);
         }
         return out;

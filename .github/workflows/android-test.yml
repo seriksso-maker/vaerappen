@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ["37.0"]
+        api: [34, "37.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,4 +42,8 @@ jobs:
             adb shell pm list packages | grep grotbekklia || true
             adb shell am start -n no.grotbekklia.sjekkvaeret/no.grotbekklia.vaer.MainActivity || true
             sleep 15
+            adb shell pm grant no.grotbekklia.sjekkvaeret android.permission.POST_NOTIFICATIONS || true
+            adb shell cmd jobscheduler run -f no.grotbekklia.sjekkvaeret 4711 || true
+            sleep 20
+            adb shell dumpsys notification --noredact | grep -i grotbekklia | head -5 || true
             adb logcat -d | grep -iE "PackageManager|PackageInstaller|grotbekklia|AndroidRuntime|FATAL" | tail -80 || true

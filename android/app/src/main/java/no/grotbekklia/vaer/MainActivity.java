@@ -21,6 +21,7 @@ import org.json.JSONObject;
 /** Viser nettappen i fullskjerm, og tar imot sted og værdata fra den til widgeten. */
 public class MainActivity extends Activity {
     private static final int REQ_LOC = 1;
+    private static final int REQ_NOTIFY = 2;
     private WebView web;
     private String pendingOrigin;
     private GeolocationPermissions.Callback pendingCallback;
@@ -70,6 +71,7 @@ public class MainActivity extends Activity {
 
         if (!hasLocation()) askLocation();
         else saveDeviceLocationIfNone();
+        try { Alerts.schedule(this); } catch (Exception ignored) {}
     }
 
     private void openExternal(String url) {
@@ -90,6 +92,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == REQ_NOTIFY) {
+            if (Alerts.canNotify(this)) Alerts.test(this);
+            web.evaluateJavascript("window.onAndroidNotify && window.onAndroidNotify(" + Alerts.canNotify(this) + ")", null);
+            return;
+        }
         if (code != REQ_LOC) return;
         boolean ok = hasLocation();
         if (pendingCallback != null) {
@@ -151,5 +158,29 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean isApp() { return true; }
+
+        /** Varsler: {on, lat, lon, name, snow, cold}. Ber om lov til å vise varsler første gang. */
+        @JavascriptInterface
+        public boolean setAlerts(String json) {
+            try {
+                JSONObject j = new JSONObject(json);
+                Alerts.configure(MainActivity.this, j);
+                if (j.optBoolean("on") && !Alerts.canNotify(MainActivity.this) && android.os.Build.VERSION.SDK_INT >= 33) {
+                    runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY));
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getAlerts() { return Alerts.config(MainActivity.this).toString(); }
+
+        @JavascriptInterface
+        public boolean canNotify() { return Alerts.canNotify(MainActivity.this); }
+
+        @JavascriptInterface
+        public void testAlert() { Alerts.test(MainActivity.this); }
     }
 }
