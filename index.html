@@ -376,6 +376,7 @@ footer a { color: var(--accent); }
     <div>Sjekk været · versjon 1.0 (oppdatering <span id="build"></span>) · utviklet av Grøtbekklia AS</div>
     <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
       <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI</a>, CC BY 4.0 ·
+      <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
       Stedsnavn: <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a>.</div>
@@ -386,7 +387,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 41; // øk ved hver publisering, og i version.json
+const BUILD = 42; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -402,6 +403,8 @@ const OM_MODELS = [
 const SOURCES = [
   { id: "met",  name: "Yr / MET Norway", org: "Meteorologisk institutt" },
   { id: "smhi", name: "SMHI",            org: "Sveriges meteorologiska institut" },
+  { id: "fmi",  name: "FMI",             org: "Finsk værtjeneste, meteorologenes varsel" },
+  { id: "fmih", name: "FMI HARMONIE",    org: "Finsk værtjeneste, nordisk høyoppløst modell" },
   ...OM_MODELS.map(m => ({ id: "om_" + m.id, name: m.name, org: m.org })),
 ];
 
@@ -444,6 +447,57 @@ async function fetchSmhi(lat, lon) {
       const share = typeof fp === "number" && fp >= 0 ? Math.min(100, fp) / 100 : 0;
       precip.push({ start: Date.parse(e.intervalParametersStartTime), end: t, mm, snow: mm === null ? null : mm * share * SNOW_RATIO });
     }
+  });
+  return { instants, precip };
+}
+
+/* FMI (Ilmatieteen laitos) åpne data. Svar som XML med én linje per tid og parameter. */
+async function fetchFmiRaw(query, params, hours, lat, lon) {
+  const now = new Date(); now.setUTCMinutes(0, 0, 0);
+  const end = new Date(now.getTime() + hours * H);
+  const url = `https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=${query}` +
+    `&latlon=${lat.toFixed(4)},${lon.toFixed(4)}&parameters=${params.join(",")}&timestep=60&starttime=${now.toISOString().slice(0, 19)}Z&endtime=${end.toISOString().slice(0, 19)}Z`;
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+  let txt;
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error(r.status === 400 ? "utenfor FMIs kartområde" : "HTTP " + r.status);
+    txt = await r.text();
+  } catch (e) { throw new Error(e.name === "AbortError" ? "svarte ikke" : e.message); }
+  finally { clearTimeout(timer); }
+  const doc = new DOMParser().parseFromString(txt, "application/xml");
+  const rows = new Map();
+  for (const el of doc.getElementsByTagNameNS("*", "BsWfsElement")) {
+    const g = n => { const x = el.getElementsByTagNameNS("*", n)[0]; return x ? x.textContent.trim() : null; };
+    const t = Date.parse(g("Time")), k = g("ParameterName"), v = parseFloat(g("ParameterValue"));
+    if (!isFinite(t) || !k) continue;
+    if (!rows.has(t)) rows.set(t, {});
+    rows.get(t)[k] = isFinite(v) ? v : null;
+  }
+  if (!rows.size) throw new Error("ingen data her");
+  return rows;
+}
+/* FMIs meteorologvarsel for Skandinavia. Snøandel ut fra værsymbolet: 4x/5x = snø, 7x/8x = sludd. */
+async function fetchFmi(lat, lon) {
+  const rows = await fetchFmiRaw("fmi::forecast::edited::weather::scandinavia::point::simple", ["Temperature", "WindSpeedMS", "Precipitation1h", "WeatherSymbol3"], 8 * 24, lat, lon);
+  const instants = new Map(), precip = [];
+  rows.forEach((r, t) => {
+    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS) });
+    const mm = num(r.Precipitation1h), sym = Math.floor((r.WeatherSymbol3 || 0) / 10);
+    const share = sym === 4 || sym === 5 ? 1 : sym === 7 || sym === 8 ? 0.5 : 0;
+    if (mm !== null) precip.push({ start: t - H, end: t, mm, snow: mm * share * SNOW_RATIO });
+  });
+  return { instants, precip };
+}
+/* FMIs egen HARMONIE-modell, ca. 2,5 døgn fram. Nedbørsform: 2 = sludd, 3 = snø. */
+async function fetchFmiHarmonie(lat, lon) {
+  const rows = await fetchFmiRaw("fmi::forecast::harmonie::surface::point::simple", ["Temperature", "WindSpeedMS", "Precipitation1h", "PrecipitationForm"], 66, lat, lon);
+  const instants = new Map(), precip = [];
+  rows.forEach((r, t) => {
+    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS) });
+    const mm = num(r.Precipitation1h), f = r.PrecipitationForm;
+    const share = f === 3 ? 1 : f === 2 ? 0.5 : mm && num(r.Temperature) !== null && r.Temperature <= 0 ? 1 : 0;
+    if (mm !== null) precip.push({ start: t - H, end: t, mm, snow: mm * share * SNOW_RATIO });
   });
   return { instants, precip };
 }
@@ -1047,6 +1101,8 @@ async function load() {
   const jobs = [
     fetchMet(lat, lon).then(d => { fresh.met = d; st.met = "ok"; }, e => { st.met = e.message; }),
     fetchSmhi(lat, lon).then(d => { fresh.smhi = d; st.smhi = "ok"; }, e => { st.smhi = e.message.includes("404") ? "utenfor SMHIs kartområde" : e.message; }),
+    fetchFmi(lat, lon).then(d => { fresh.fmi = d; st.fmi = "ok"; }, e => { st.fmi = e.message; }),
+    fetchFmiHarmonie(lat, lon).then(d => { fresh.fmih = d; st.fmih = "ok"; }, e => { st.fmih = e.message; }),
     fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
       e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
   ];
