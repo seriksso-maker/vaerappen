@@ -1,0 +1,79 @@
+plugins {
+    id "com.android.application"
+}
+
+// Versjonsnummer: 1.0, og byggnummeret fra GitHub (øker for hver bygging)
+def buildNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer
+
+android {
+    namespace "no.grotbekklia.vaer"
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+        targetSdk 34
+        versionCode buildNo
+        versionName "1.0 (bygg " + buildNo + ")"
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        // Fast nøkkel i repoet, slik at nye versjoner kan installeres over de gamle.
+        vaer {
+            storeFile file("../signing/vaer.jks")
+            storePassword "FJERNET"
+            keyAlias "vaer"
+            keyPassword "FJERNET"
+        }
+    }
+
+    flavorDimensions "app"
+    productFlavors {
+        sjekkvaeret {
+            dimension "app"
+            applicationId "no.grotbekklia.sjekkvaeret"
+            buildConfigField "String", "APP_URL", '"https://seriksso-maker.github.io/vaerappen/"'
+            buildConfigField "String", "APP_PATH", '"/vaerappen/"'
+            buildConfigField "String", "APP_NAME", '"Sjekk været"'
+        }
+        brattskog {
+            dimension "app"
+            applicationId "no.grotbekklia.brattskog"
+            buildConfigField "String", "APP_URL", '"https://seriksso-maker.github.io/vaerappen/brattskog/"'
+            buildConfigField "String", "APP_PATH", '"/vaerappen/brattskog/"'
+            buildConfigField "String", "APP_NAME", '"Brattskog-vær"'
+        }
+    }
+
+    // App-ikonet hentes fra nettappens ikon (icon-maskable-512.png) ved hver bygging,
+    // så nye ikoner i repoet blir med automatisk.
+    sourceSets {
+        sjekkvaeret.res.srcDirs += "$buildDir/genicons/sjekkvaeret"
+        brattskog.res.srcDirs += "$buildDir/genicons/brattskog"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.vaer
+        }
+        debug {
+            signingConfig signingConfigs.vaer
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+def iconSrc = [sjekkvaeret: "../../icon-maskable-512.png", brattskog: "../../brattskog/icon-maskable-512.png"]
+iconSrc.each { flavor, path ->
+    def t = tasks.register("copyIcon_" + flavor, Copy) {
+        from(file(path)) { rename { "ic_launcher_full.png" } }
+        into "$buildDir/genicons/$flavor/drawable-nodpi"
+    }
+    tasks.named("preBuild").configure { dependsOn t }
+}

@@ -1,0 +1,56 @@
+name: Android-app
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - "icon-maskable-512.png"
+      - "brattskog/icon-maskable-512.png"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Bygg APK-ene
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Gi filene lesbare navn
+        run: |
+          mkdir -p ut
+          cp android/app/build/outputs/apk/sjekkvaeret/release/app-sjekkvaeret-release.apk ut/SjekkVaeret.apk
+          cp android/app/build/outputs/apk/brattskog/release/app-brattskog-release.apk ut/BrattskogVaer.apk
+          ls -la ut
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ut/*.apk
+
+      - name: Publiser som nedlasting
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Android-app, bygg ${{ github.run_number }}
+          body: |
+            Sjekk været og Brattskog-vær for Android, med widget for hjemskjermen.
+            Last ned SjekkVaeret.apk og/eller BrattskogVaer.apk på telefonen og åpne filen for å installere.
+          make_latest: "true"
+          files: ut/*.apk
