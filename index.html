@@ -107,32 +107,33 @@ button.primary { font: inherit; font-weight: 600; padding: 0 16px; border-radius
 .notice.err { color: var(--bad); }
 
 main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.card > * { min-width: 0; }
 
 /* Nå */
-.now-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.now-top > div:first-child { min-width: 0; }
+.now-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.now-top > div:first-child { flex: 1 1 150px; min-width: 0; }
 .now-top .chip { display: inline-block; margin-top: 8px; }
-.snowbox { flex: none; min-width: 112px; border: 1px solid var(--snow); border-radius: 14px; padding: 10px 12px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.snowbox { flex: 0 1 auto; min-width: 0; border: 1px solid var(--snow); border-radius: 14px; padding: 10px 12px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .snowbox .lbl { color: var(--snow); display: flex; align-items: center; gap: 5px; }
 .snowbox .lbl svg { width: 13px; height: 13px; }
 .snowbox .sv { font-family: var(--display); font-weight: 700; font-size: 1.7rem; line-height: 1.1; color: var(--snow); }
 .snowbox .sv small { font-size: .85rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .snowbox .sl { font-size: .75rem; color: var(--muted); }
-.big { font-family: var(--display); font-weight: 700; font-size: 4.2rem; line-height: 1; margin-bottom: 8px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.big { font-family: var(--display); font-weight: 700; font-size: min(4.2rem, 18vw); line-height: 1; margin-bottom: 8px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .big small { font-size: 1.6rem; font-weight: 500; color: var(--muted); vertical-align: top; margin-left: 2px; }
 .lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
 .chip { font-size: .75rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .chip.ok { color: var(--accent); border-color: var(--accent); }
 .chip.warn { color: var(--warm); border-color: var(--warm); }
 .range { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.netatmo { display: flex; align-items: center; gap: 10px; border: 1px solid var(--accent); background: var(--band); border-radius: 10px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
+.netatmo { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 10px; border: 1px solid var(--accent); background: var(--band); border-radius: 10px; padding: 6px 10px; font-variant-numeric: tabular-nums; }
 .netatmo .nv { font-family: var(--display); font-weight: 700; font-size: 1.5rem; line-height: 1; flex: none; }
 .netatmo .nv small { font-size: .8rem; font-weight: 500; color: var(--muted); margin-left: 1px; vertical-align: top; }
 .netatmo .lbl { color: var(--accent); font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .netatmo .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--band); }
 .netatmo .range { margin-top: 1px; font-size: .78rem; }
-.now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.now-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
 .now-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 
@@ -347,7 +348,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 31; // øk ved hver publisering, og i version.json
+const BUILD = 32; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
