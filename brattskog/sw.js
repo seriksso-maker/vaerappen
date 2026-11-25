@@ -1,6 +1,6 @@
 // Holder selve appen i hurtigbuffer så den starter raskt og uten nett.
 // Værdata hentes alltid fra nettet og lagres ikke her.
-const CACHE = "brattskog-v11";
+const CACHE = "brattskog-v12";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "splash.jpg"];
 
 self.addEventListener("install", e => {
@@ -20,4 +20,21 @@ self.addEventListener("fetch", e => {
       return res;
     }).catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
   );
+});
+
+// Varsel på mobil: vis varselet og åpne appen når det trykkes på.
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Værvarsel", {
+    body: d.body || "", icon: "icon-192.png", tag: d.tag || "vaer", renotify: true, data: { url: d.url || "./" },
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(ws => {
+    for (const w of ws) if (w.url.startsWith(url) && "focus" in w) return w.focus();
+    return clients.openWindow(url);
+  }));
 });

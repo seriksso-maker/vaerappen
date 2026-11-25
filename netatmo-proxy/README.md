@@ -37,3 +37,14 @@ Send adressen fra punkt 2.7 til Claude. Den settes inn som `NETATMO_URL` i `inde
 Under «Virkelig temp. nå» står for eksempel «Netatmo −2,3° (5 stasjoner innen 3 km)». Tallet er medianen av de nærmeste offentlige stasjonene som har målt de siste 2 timene. Medianen gjør at én stasjon som står i sola eller inntil en husvegg, ikke drar tallet skjevt. Tjenesten sender bare temperatur, avstand og tid videre til appen, ikke nøyaktig hvor folks stasjoner står.
 
 Netatmo tillater et begrenset antall oppslag i timen. Tjenesten husker svaret for samme område i 10 minutter, så det holder godt til eget bruk.
+
+## 4. Varsel på mobil
+
+Den samme tjenesten sender varsler ved mye snø eller sterk kulde. Nøklene til varslene lages automatisk første gang, så du trenger ingen nye hemmeligheter.
+
+1. Lim inn den nyeste `worker.js` på samme måte som i punkt 2.4 (**Edit code**, slett alt, lim inn, **Deploy**).
+2. Gå til **Settings → Trigger events** (iblant **Triggers**) → **Add** → **Cron trigger**.
+3. Velg **Hourly** (hver time), eller skriv `0 * * * *`, og lagre.
+4. Åpne appen i Chrome, rull helt ned til «Varsel på mobil» og trykk **Slå på varsler**. Trykk **Send testvarsel** for å sjekke at det kommer fram.
+
+Varselet sjekker snitt av tre modeller (ECMWF, ICON og Yr/MET) for de neste 24 timene. Samme type varsel sendes høyst én gang per 12 timer.
