@@ -10,7 +10,14 @@
 //   NETATMO_CLIENT_ID       (hemmelig)
 //   NETATMO_CLIENT_SECRET   (hemmelig)
 //   NETATMO_REFRESH_TOKEN   (hemmelig, bare første gang; nye lagres i KV)
-//   KV-binding TOKENS       (lagrer tilgangsnøkkel og ny refresh token)
+//   KV-binding TOKENS       (lagrer tilgangsnøkkel og ny refresh token, push-nøkler og abonnenter)
+//
+// Varsler på mobil (Web Push):
+//   GET  /push/key    -> { key }   offentlig nøkkel appen trenger for å slå på varsler
+//   POST /push/sub    { sub, lat, lon, name, app, url, snow, cold }   lagre/oppdatere et abonnement
+//   POST /push/unsub  { endpoint }
+//   POST /push/test   { endpoint }  send et testvarsel med en gang
+//   Cron-trigger (f.eks. hver time) sjekker varselet for hvert abonnement og sender ved mye snø eller sterk kulde.
 
 const ALLOWED_ORIGINS = ["https://seriksso-maker.github.io"];
 const CACHE_SECONDS = 600; // samme punkt hentes høyst hvert 10. minutt
@@ -20,13 +27,18 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const cors = {
       "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      "Access-Control-Allow-Methods": "GET, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
       "Vary": "Origin",
     };
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/push/")) {
+      try { return await pushRoute(request, url, env, cors); }
+      catch (e) { return json({ error: String(e.message || e) }, 500, cors); }
+    }
     if (request.method !== "GET") return json({ error: "Bare GET" }, 405, cors);
 
-    const url = new URL(request.url);
     const lat = parseFloat(url.searchParams.get("lat"));
     const lon = parseFloat(url.searchParams.get("lon"));
     if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
@@ -57,7 +69,165 @@ export default {
       return json({ error: String(e.message || e) }, 502, cors);
     }
   },
+
+  // Cron-trigger: sjekk varselet for alle abonnenter.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(checkAll(env));
+  },
 };
+
+/* ================= Varsler (Web Push) ================= */
+
+const PUSH_SUBJECT = "https://seriksso-maker.github.io/vaerappen/";
+const ALERT_GAP = 12 * 3600e3; // samme type varsel høyst hver 12. time per abonnent
+
+async function pushRoute(request, url, env, cors) {
+  const path = url.pathname;
+  if (path === "/push/key") return json({ key: (await vapidKeys(env)).pub }, 200, cors);
+  if (request.method !== "POST") return json({ error: "Bare POST" }, 405, cors);
+  const body = await request.json().catch(() => ({}));
+  const subs = (await env.TOKENS.get("subs", "json")) || {};
+
+  if (path === "/push/sub") {
+    const sub = body.sub;
+    if (!sub || typeof sub.endpoint !== "string" || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) {
+      return json({ error: "Ugyldig abonnement" }, 400, cors);
+    }
+    const lat = +body.lat, lon = +body.lon;
+    if (!isFinite(lat) || !isFinite(lon)) return json({ error: "Mangler sted" }, 400, cors);
+    if (Object.keys(subs).length >= 200 && !subs[sub.endpoint]) return json({ error: "For mange abonnenter" }, 429, cors);
+    const old = subs[sub.endpoint] || {};
+    subs[sub.endpoint] = {
+      keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) },
+      lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100,
+      name: String(body.name || "").slice(0, 60), app: String(body.app || "Sjekk været").slice(0, 40),
+      url: /^https:\/\/seriksso-maker\.github\.io\//.test(body.url || "") ? body.url : PUSH_SUBJECT,
+      snow: clampNum(body.snow, 1, 100, 10), cold: clampNum(body.cold, -50, 0, -20),
+      last: old.last || {},
+    };
+    await env.TOKENS.put("subs", JSON.stringify(subs));
+    return json({ ok: true }, 200, cors);
+  }
+  if (path === "/push/unsub") {
+    if (subs[body.endpoint]) { delete subs[body.endpoint]; await env.TOKENS.put("subs", JSON.stringify(subs)); }
+    return json({ ok: true }, 200, cors);
+  }
+  if (path === "/push/test") {
+    const s = subs[body.endpoint];
+    if (!s) return json({ error: "Fant ikke abonnementet" }, 404, cors);
+    const r = await sendPush(env, body.endpoint, s, { title: s.app, body: `Testvarsel: varsler for ${s.name || "stedet ditt"} er slått på.`, url: s.url, tag: "test" });
+    return json({ ok: r.ok, status: r.status }, r.ok ? 200 : 502, cors);
+  }
+  return json({ error: "Ukjent adresse" }, 404, cors);
+}
+
+function clampNum(v, lo, hi, def) { const n = parseFloat(v); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; }
+
+async function checkAll(env) {
+  const subs = (await env.TOKENS.get("subs", "json")) || {};
+  const entries = Object.entries(subs);
+  if (!entries.length) return;
+  const fc = new Map(); // ett varsel per sted
+  let changed = false;
+  for (const [endpoint, s] of entries) {
+    const k = s.lat + "," + s.lon;
+    if (!fc.has(k)) fc.set(k, await forecast24(s.lat, s.lon).catch(() => null));
+    const f = fc.get(k);
+    if (!f) continue;
+    const now = Date.now(), parts = [], last = s.last || {};
+    if (f.snow >= s.snow && !(now - (last.snow || 0) < ALERT_GAP)) { parts.push(`${fmt(f.snow)} cm nysnø neste 24 timer`); last.snow = now; }
+    if (f.tmin <= s.cold && !(now - (last.cold || 0) < ALERT_GAP)) { parts.push(`ned mot ${fmt(f.tmin)}° neste 24 timer`); last.cold = now; }
+    if (!parts.length) continue;
+    const title = (f.snow >= s.snow && parts[0].includes("snø") ? "Snøvarsel" : "Kuldevarsel") + (s.name ? " · " + s.name : "");
+    const r = await sendPush(env, endpoint, s, { title, body: cap(parts.join(", ")) + ".", url: s.url, tag: "vaer" });
+    if (r.status === 404 || r.status === 410) delete subs[endpoint];
+    else s.last = last;
+    changed = true;
+  }
+  if (changed) await env.TOKENS.put("subs", JSON.stringify(subs));
+}
+const fmt = v => (Math.round(v * 10) / 10).toLocaleString("nb-NO").replace("-", "−");
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+// Snitt av ECMWF, ICON og Yr-modellen (MET Nordic via Open-Meteo) for de neste 24 timene.
+export async function forecast24(lat, lon) {
+  const models = ["ecmwf_ifs025", "icon_seamless", "metno_seamless"];
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,snowfall&forecast_hours=24&timezone=GMT&models=${models.join(",")}`);
+  if (!r.ok) throw new Error("Open-Meteo " + r.status);
+  return summarizeForecast(await r.json(), models);
+}
+export function summarizeForecast(j, models) {
+  const snows = [], tmins = [];
+  for (const m of models) {
+    const S = (j.hourly && j.hourly["snowfall_" + m]) || [], T = (j.hourly && j.hourly["temperature_2m_" + m]) || [];
+    const s = S.filter(v => typeof v === "number"), t = T.filter(v => typeof v === "number");
+    if (s.length >= 18) snows.push(s.reduce((a, b) => a + b, 0));
+    if (t.length >= 18) tmins.push(Math.min(...t));
+  }
+  if (!snows.length && !tmins.length) return null;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  return { snow: snows.length ? mean(snows) : 0, tmin: tmins.length ? mean(tmins) : 99 };
+}
+
+/* ---- Nøkler: lages automatisk første gang og lagres i KV ---- */
+async function vapidKeys(env) {
+  const saved = await env.TOKENS.get("vapid", "json");
+  if (saved) return saved;
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+  const pub = b64u(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)));
+  const keys = { jwk, pub };
+  await env.TOKENS.put("vapid", JSON.stringify(keys));
+  return keys;
+}
+
+export async function sendPush(env, endpoint, sub, payload, keys) {
+  keys = keys || await vapidKeys(env);
+  const body = await encryptPayload(new TextEncoder().encode(JSON.stringify(payload)), sub.keys.p256dh, sub.keys.auth);
+  const jwt = await vapidJwt(new URL(endpoint).origin, keys.jwk);
+  return fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `vapid t=${jwt}, k=${keys.pub}`,
+      "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
+      TTL: "43200", Urgency: "high",
+    },
+    body,
+  });
+}
+
+async function vapidJwt(aud, jwk) {
+  const enc = o => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = enc({ typ: "JWT", alg: "ES256" }) + "." + enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: PUSH_SUBJECT });
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned)));
+  return unsigned + "." + b64u(sig);
+}
+
+// RFC 8291 (aes128gcm): krypterer innholdet så bare mottakerens nettleser kan lese det.
+export async function encryptPayload(plain, p256dhB64, authB64) {
+  const uaPub = unb64u(p256dhB64), auth = unb64u(authB64);
+  const as = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", as.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, as.privateKey, 256));
+  const te = new TextEncoder();
+  const hkdf = async (salt, ikm, info, bits) => {
+    const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, bits));
+  };
+  const ikm = await hkdf(auth, shared, concat(te.encode("WebPush: info\0"), uaPub, asPub), 256);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, te.encode("Content-Encoding: aes128gcm\0"), 128);
+  const nonce = await hkdf(salt, ikm, te.encode("Content-Encoding: nonce\0"), 96);
+  const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, concat(plain, new Uint8Array([2]))));
+  const header = new Uint8Array(21); header.set(salt, 0); new DataView(header.buffer).setUint32(16, 4096); header[20] = asPub.length;
+  return concat(header, asPub, ct);
+}
+function concat(...a) { const out = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of a) { out.set(x, o); o += x.length; } return out; }
+function b64u(u8) { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function unb64u(str) { const s = atob(str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); }
 
 async function accessToken(env) {
   const saved = await env.TOKENS.get("access", "json");

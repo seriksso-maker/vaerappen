@@ -225,6 +225,13 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .inapp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .btn-link { font: inherit; font-weight: 600; text-decoration: none; padding: 9px 14px; border-radius: 10px; background: var(--accent); color: var(--bg); border: 1px solid var(--accent); cursor: pointer; }
 .btn-link.ghost { background: transparent; color: var(--accent); }
+.alerts { display: grid; gap: 12px; font-size: .9rem; }
+.alerts .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.alerts label.num { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); }
+.alerts input[type=number] { width: 90px; font: inherit; font-size: 1rem; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.alerts .msg { font-size: .85rem; color: var(--muted); }
+.alerts .msg.err { color: var(--bad); }
+.alerts .place-on { font-weight: 600; }
 footer { font-size: .75rem; color: var(--muted); display: grid; gap: 6px; padding: 0 4px; }
 footer a { color: var(--accent); }
 .loading { color: var(--muted); padding: 8px 0; }
@@ -321,6 +328,11 @@ footer a { color: var(--accent); }
     <div id="srcList"></div>
   </details>
 
+  <section class="card" aria-labelledby="alertH">
+    <h2 id="alertH">Varsel på mobil</h2>
+    <div class="alerts" id="alerts"></div>
+  </section>
+
   <footer>
     <div>Sjekk været · versjon 1.0 (oppdatering <span id="build"></span>) · utviklet av Grøtbekklia AS</div>
     <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
@@ -335,7 +347,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 26; // øk ved hver publisering, og i version.json
+const BUILD = 27; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -548,6 +560,88 @@ const PIN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-label="Din posisj
 
 function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (err ? " err" : ""); }
 
+/* ---------- Varsel på mobil (Web Push via Cloudflare-tjenesten) ---------- */
+const PUSH_URL = NETATMO_URL ? NETATMO_URL.replace(/\/?$/, "/") + "push/" : "";
+const APP_NAME = "Sjekk været";
+let alertCfg = store.get("snitt.alerts", { on: false, snow: 10, cold: -20, place: null });
+let alertMsg = ["", ""];
+const pushOk = () => !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+function b64uToU8(s) { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function pushSub(create) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) {
+    const k = await getJSON(PUSH_URL + "key");
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToU8(k.key) });
+  }
+  return sub;
+}
+async function pushPost(path, body) {
+  const r = await fetch(PUSH_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+async function saveAlerts() {
+  const sub = await pushSub(true), p = alertCfg.place;
+  await pushPost("sub", { sub: sub.toJSON(), lat: p.lat, lon: p.lon, name: p.name, app: APP_NAME, url: location.href.split(/[?#]/)[0], snow: alertCfg.snow, cold: alertCfg.cold });
+  store.set("snitt.alerts", alertCfg);
+}
+async function alertAction(fn, okText) {
+  alertMsg = ["Lagrer …", ""]; renderAlerts();
+  try { await fn(); alertMsg = [okText, ""]; }
+  catch (e) { alertMsg = ["Det gikk ikke: " + (e.message || e) + ". Prøv igjen litt senere.", "err"]; }
+  renderAlerts();
+}
+const placeSnap = () => place ? { lat: place.lat, lon: place.lon, name: place.name } : null;
+function renderAlerts() {
+  const el = $("alerts"); if (!el) return;
+  if (!pushOk()) {
+    el.innerHTML = `<div class="msg">Varsler virker i Chrome på Android. Åpne appen i Chrome (ikke i Messenger), gjerne lagt til på startskjermen.</div>`;
+    return;
+  }
+  const c = alertCfg, cur = placeSnap();
+  const other = c.on && cur && c.place && (Math.abs(cur.lat - c.place.lat) > 0.01 || Math.abs(cur.lon - c.place.lon) > 0.01);
+  el.innerHTML = c.on ? `
+    <div>Varsler for <span class="place-on">${esc(c.place.name)}</span> når det ventes mye snø eller sterk kulde de neste 24 timene. Sjekkes hver time.</div>
+    ${other ? `<div class="row"><button type="button" class="btn-link" id="alMove">Bruk ${esc(cur.name)} i stedet</button></div>` : ""}
+    <div class="msg">Vil du ha varsel for et annet sted? Søk opp stedet med forstørrelsesglasset øverst, og trykk «Bruk … i stedet» her.</div>
+    <div class="row">
+      <label class="num">Snø minst (cm)<input type="number" id="alSnow" min="1" max="100" step="1" value="${c.snow}"></label>
+      <label class="num">Kulde under (°)<input type="number" id="alCold" min="-50" max="0" step="1" value="${c.cold}"></label>
+    </div>
+    <div class="row">
+      <button type="button" class="btn-link ghost" id="alTest">Send testvarsel</button>
+      <button type="button" class="btn-link ghost" id="alOff">Slå av varsler</button>
+    </div>` : `
+    <div>Få varsel på mobilen når det ventes mye snø (${c.snow} cm eller mer) eller sterk kulde (${c.cold}° eller kaldere) de neste 24 timene. Grensene kan endres etterpå.</div>
+    <div class="row"><button type="button" class="btn-link" id="alOn"${cur ? "" : " disabled"}>Slå på varsler for ${cur ? esc(cur.name) : "stedet"}</button></div>
+    <div class="msg">Vil du ha varsel for et annet sted, søk opp stedet først med forstørrelsesglasset øverst.</div>`;
+  if (alertMsg[0]) el.insertAdjacentHTML("beforeend", `<div class="msg ${alertMsg[1]}">${esc(alertMsg[0])}</div>`);
+  const on = $("alOn"), off = $("alOff"), test = $("alTest"), mv = $("alMove"), sn = $("alSnow"), cd = $("alCold");
+  if (on) on.onclick = async () => {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { alertMsg = ["Varsler er blokkert. Tillat varsler for denne siden i Chrome (⋮ → Innstillinger → Nettstedsinnstillinger → Varsler).", "err"]; renderAlerts(); return; }
+    alertCfg.place = placeSnap();
+    await alertAction(async () => { await saveAlerts(); alertCfg.on = true; store.set("snitt.alerts", alertCfg); }, "Varsler er slått på.");
+  };
+  if (off) off.onclick = () => alertAction(async () => {
+    const sub = await pushSub(false);
+    if (sub) { await pushPost("unsub", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    alertCfg.on = false; store.set("snitt.alerts", alertCfg);
+  }, "Varsler er slått av.");
+  if (test) test.onclick = () => alertAction(async () => { const sub = await pushSub(true); await pushPost("test", { endpoint: sub.endpoint }); }, "Testvarsel sendt. Det skal komme om noen sekunder.");
+  if (mv) mv.onclick = () => { alertCfg.place = placeSnap(); alertAction(saveAlerts, `Varsler gjelder nå for ${cur.name}.`); };
+  const change = () => {
+    const a = Math.round(+sn.value), b = Math.round(+cd.value);
+    if (!isFinite(a) || !isFinite(b)) return;
+    alertCfg.snow = Math.min(100, Math.max(1, a)); alertCfg.cold = Math.min(0, Math.max(-50, b));
+    alertAction(saveAlerts, "Grensene er lagret.");
+  };
+  if (sn) sn.onchange = change;
+  if (cd) cd.onchange = change;
+}
+
 function renderPlace() {
   if (!place) return;
   $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
@@ -555,6 +649,7 @@ function renderPlace() {
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
   $("geoBtn").classList.toggle("on", !!place.gps);
+  renderAlerts();
 }
 
 function render() {
