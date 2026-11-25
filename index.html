@@ -120,6 +120,7 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .more-in { display: grid; gap: 12px; padding-top: 10px; }
 .more-in > .lbl .chip { text-transform: none; letter-spacing: 0; margin-left: 4px; }
 .more .now-grid { border-top: 0; padding-top: 0; }
+.mini.nt.off { cursor: default; opacity: .75; }
 .mini.nt, .mini.snow { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .mini.snow .chev { width: 14px; height: 14px; margin-left: auto; transition: transform .2s; }
 .mini.snow.open .chev { transform: rotate(180deg); }
@@ -382,7 +383,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 38; // øk ved hver publisering, og i version.json
+const BUILD = 39; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -502,8 +503,17 @@ function windChill(t, ms) {
 const NETATMO_URL = "https://netatmo-vaer.seriksso.workers.dev/";
 async function fetchNetatmo(lat, lon) {
   if (!NETATMO_URL) return null;
-  const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=3`);
-  return j && j.count ? j : null;
+  // Siste gode svar huskes, så boksen ikke forsvinner når Netatmo har driftsproblemer.
+  const key = "snitt.ntLast";
+  try {
+    const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&radius=3`);
+    if (j && j.count) { store.set(key, { lat, lon, at: Date.now(), j }); return j; }
+    return null;
+  } catch (e) {
+    const last = store.get(key, null);
+    if (last && Date.now() - last.at < 3 * 3600e3 && Math.abs(last.lat - lat) < 0.02 && Math.abs(last.lon - lon) < 0.04) return { ...last.j, stale: true, staleAt: last.at };
+    return { error: true };
+  }
 }
 let obs = { now: null, station: null, netatmo: null };
 
@@ -775,6 +785,7 @@ function ntPanel(nt) {
       <div><span class="lbl">Varmest</span><b class="${tclass(hi)}">${f1(hi)}°</b></div>
     </div>
     <div class="ntlist">${st.map(x => `<span>${f1(x.dist)} km</span><span class="${tclass(x.temp)} r">${f1(x.temp)}°</span><span class="muted r">${ago(x.time)}</span>`).join("")}</div>
+    ${nt.stale ? `<div class="msg">Netatmo svarer ikke akkurat nå, så dette er siste kjente måling fra kl ${hh(nt.staleAt)}.</div>` : ""}
     <div class="msg">${nt.count} offentlige Netatmo-stasjoner innen ${f0(Math.max(1, nt.maxDist))} km. Midtverdien brukes, så én stasjon i sola eller inntil en husvegg ikke drar tallet skjevt. Trykk på Netatmo-boksen igjen for å lukke.</div>
   </div>`;
 }
@@ -804,21 +815,26 @@ function render() {
         ${(() => {
           const nt = obs.netatmo;
           if (!nt) return "";
+          if (nt.error) return `<div class="mini nt off" aria-label="Netatmo">
+            <div class="lbl"><span class="dot"></span>Netatmo</div>
+            <div class="mv">–</div>
+            <div class="ms">Netatmo svarer ikke nå</div>
+          </div>`;
           return `<div class="mini nt${openMini === "nt" ? " open" : ""}" id="ntBox" role="button" tabindex="0" aria-expanded="${openMini === "nt"}" aria-label="Netatmo, trykk for mer info">
             <div class="lbl"><span class="dot"></span>Netatmo<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
             <div class="mv ${tclass(nt.median)}">${f1(nt.median)}<small>°</small></div>
-            <div class="ms">${nt.count} stasj. · ${f0(Math.max(1, nt.maxDist))} km</div>
+            <div class="ms">${nt.stale ? `Sist kjent kl ${hh(nt.staleAt)}` : `${nt.count} stasj. · ${f0(Math.max(1, nt.maxDist))} km`}</div>
           </div>`;
         })()}
       </div>
-      ${openMini === "nt" && obs.netatmo ? ntPanel(obs.netatmo) : openMini === "snow" ? snowPanel(t0) : ""}
+      ${openMini === "nt" && obs.netatmo && !obs.netatmo.error ? ntPanel(obs.netatmo) : openMini === "snow" ? snowPanel(t0) : ""}
       <details class="more" id="nowMore"${nowMoreOpen ? " open" : ""}>
         <summary>Mer <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
         <div class="more-in">
         <div class="lbl">Kl ${hh(t0)} · snitt av ${now.temp.n} kilder · fra ${f1(now.temp.min)}° til ${f1(now.temp.max)}° <span class="chip ${chip[0]}">${chip[1]}</span></div>
       <div class="now-grid">
         ${(() => {
-          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo;
+          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station, nt = obs.netatmo && !obs.netatmo.error ? obs.netatmo : null;
           const ntTxt = "";
           const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
           const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
