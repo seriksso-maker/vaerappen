@@ -1,0 +1,953 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Brattskog-vær</title>
+<meta name="description" content="Snittet av værvarslene fra Yr, SMHI, ECMWF og flere, der du er.">
+<meta name="theme-color" content="#eef3f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f171e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Brattskog-vær">
+<link rel="manifest" href="manifest.webmanifest">
+<script>
+  /* Bruk valgt tema før siden tegnes, så den ikke blinker. */
+  try { var th = localStorage.getItem("brattskog.theme"); if (th === "light" || th === "dark") document.documentElement.setAttribute("data-theme", th); } catch (e) {}
+</script>
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Mobil først: fast toppstripe med sted og knapper, stor «nå»-blokk, timestripe som sveipes, graf, dager, kilder. */
+:root {
+  --bg: #eef3f6;
+  --surface: #ffffff;
+  --fg: #13202b;
+  --muted: #5b6b78;
+  --line: #d5dee5;
+  --accent: #1d6aa8;
+  --band: rgba(29,106,168,.16);
+  --warm: #c2412d;
+  --cold: #1d6aa8;
+  --rain: #4f9fd6;
+  --snow: #6a55c9;
+  --bad: #b3261e;
+  --display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --body: "Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171e; --surface: #17222c; --fg: #e6edf2; --muted: #93a3b0; --line: #2a3843;
+    --accent: #6fb3e8; --band: rgba(111,179,232,.18); --warm: #f08a73; --cold: #6fb3e8; --rain: #5aa9e0; --snow: #b3a6f5;
+    --bad: #f2867d; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171e; --surface: #17222c; --fg: #e6edf2; --muted: #93a3b0; --line: #2a3843;
+  --accent: #6fb3e8; --band: rgba(111,179,232,.18); --warm: #f08a73; --cold: #6fb3e8; --rain: #5aa9e0; --snow: #b3a6f5;
+  --bad: #f2867d; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--body); -webkit-tap-highlight-color: transparent; }
+.wrap {
+  max-width: 720px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+h1, h2 { font-family: var(--display); margin: 0; text-wrap: balance; }
+h2 { font-size: 1rem; }
+.muted { color: var(--muted); }
+.small { font-size: .82rem; }
+.warm { color: var(--warm); } .cold { color: var(--cold); }
+
+/* Toppstripe */
+.bar {
+  position: sticky; top: 0; z-index: 5; background: var(--bg);
+  padding-top: env(safe-area-inset-top, 0px);
+  border-bottom: 1px solid transparent;
+}
+.bar.scrolled { border-bottom-color: var(--line); }
+.bar .wrap { display: flex; align-items: center; gap: 8px; padding-block: 10px; }
+.place { flex: 1; min-width: 0; }
+.place h1 { font-size: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.place h1 svg { flex: none; width: 16px; height: 16px; color: var(--accent); }
+.place .sub { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar .wrap { gap: 6px; }
+@media (max-width: 360px) { .icon-btn { width: 40px; height: 40px; } }
+.icon-btn {
+  flex: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); display: grid; place-items: center; cursor: pointer; padding: 0;
+}
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn.on { color: var(--accent); border-color: var(--accent); }
+.icon-btn:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin svg { animation: none; } }
+
+.bar .wrap.searchPanel { display: grid; align-items: stretch; gap: 8px; padding-block: 0 12px; }
+.searchPanel form { display: flex; gap: 8px; }
+.searchPanel input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+}
+button.primary { font: inherit; font-weight: 600; padding: 0 16px; border-radius: 12px; border: 0; background: var(--accent); color: var(--bg); cursor: pointer; }
+.results { display: grid; gap: 6px; max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px); overflow-y: auto; overscroll-behavior: contain; }
+.results button {
+  font: inherit; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); cursor: pointer;
+}
+.notice { font-size: .85rem; color: var(--muted); padding: 8px 0 0; }
+.notice.err { color: var(--bad); }
+
+main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+
+/* Nå */
+.now-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.now-top > div:first-child { min-width: 0; }
+.now-top .chip { display: inline-block; margin-top: 8px; }
+.snowbox { flex: none; min-width: 112px; border: 1px solid var(--snow); border-radius: 14px; padding: 10px 12px; display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.snowbox .lbl { color: var(--snow); display: flex; align-items: center; gap: 5px; }
+.snowbox .lbl svg { width: 13px; height: 13px; }
+.snowbox .sv { font-family: var(--display); font-weight: 700; font-size: 1.7rem; line-height: 1.1; color: var(--snow); }
+.snowbox .sv small { font-size: .85rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.snowbox .sl { font-size: .75rem; color: var(--muted); }
+.big { font-family: var(--display); font-weight: 700; font-size: 4.2rem; line-height: 1; margin-bottom: 8px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.big small { font-size: 1.6rem; font-weight: 500; color: var(--muted); vertical-align: top; margin-left: 2px; }
+.lbl { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.chip { font-size: .75rem; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.ok { color: var(--accent); border-color: var(--accent); }
+.chip.warn { color: var(--warm); border-color: var(--warm); }
+.range { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.now-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.now-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+
+/* Timestripe */
+.hours { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 4px; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+.hours::-webkit-scrollbar { display: none; }
+.hour { flex: none; width: 62px; scroll-snap-align: start; text-align: center; display: grid; gap: 4px; padding: 8px 0; border-radius: 12px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.hour .h { font-size: .78rem; color: var(--muted); }
+.hour .t { font-family: var(--display); font-weight: 700; font-size: 1.05rem; }
+.hour .p { font-size: .75rem; color: var(--rain); min-height: 1.1em; }
+.hour .w { font-size: .72rem; color: var(--muted); }
+
+/* Graf */
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: .75rem; color: var(--muted); }
+.legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.chart-wrap { position: relative; }
+svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
+svg.chart text { fill: var(--muted); font: 11px var(--body); }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: .78rem; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+
+/* Dager */
+.days { display: grid; }
+.day { display: grid; grid-template-columns: 1fr auto auto 84px; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.day:first-child { border-top: 0; padding-top: 0; }
+.day .d { font-weight: 600; }
+.day .p { color: var(--rain); font-size: .85rem; text-align: right; min-width: 52px; }
+/* Snø */
+.snow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.snow-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.snow-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.sday { display: grid; grid-template-columns: 1fr auto 64px; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.sday:first-child { border-top: 0; }
+.sday .c { text-align: right; font-weight: 600; }
+.sday .c.zero { color: var(--muted); font-weight: 400; }
+.ptype { font-size: .72rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.ptype.snow { color: var(--snow); border-color: var(--snow); }
+.ptype.sleet { color: var(--rain); border-color: var(--rain); }
+.hour .p.s { color: var(--snow); font-weight: 600; }
+.note { font-size: .75rem; color: var(--muted); margin: 0; }
+@media (min-width: 640px) { .snow-grid { grid-template-columns: repeat(4, 1fr); } }
+.day .w { color: var(--muted); font-size: .85rem; text-align: right; min-width: 52px; }
+.day .t { font-family: var(--display); font-weight: 700; text-align: right; }
+
+/* Kilder */
+.srcbox summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; min-height: 32px; }
+.srcbox summary::-webkit-details-marker { display: none; }
+.srcbox summary > span { display: grid; gap: 2px; }
+.srcbox .chev { width: 22px; height: 22px; color: var(--muted); flex: none; }
+.srcbox[open] .chev { transform: rotate(180deg); }
+.srcbox:not([open]) { gap: 0; }
+.src { display: grid; grid-template-columns: 28px 1fr auto auto; align-items: center; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.src:first-child { border-top: 0; padding-top: 0; }
+.src input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; }
+.src .n { min-width: 0; }
+.src .n b { font-weight: 600; display: block; }
+.src .n span { font-size: .75rem; color: var(--muted); }
+.src .n span.err { color: var(--bad); }
+.src .tv { font-weight: 600; text-align: right; min-width: 48px; }
+.src .ov { font-size: .78rem; color: var(--muted); text-align: right; min-width: 70px; }
+.src.off { opacity: .45; }
+.src.avg { border-top: 2px solid var(--fg); }
+
+.splash {
+  position: fixed; inset: 0; z-index: 100; background: var(--accent); color: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px));
+  transition: opacity .45s ease, visibility .45s;
+}
+.splash.gone { opacity: 0; visibility: hidden; }
+.splash-in { display: grid; justify-items: center; gap: 10px; text-align: center; }
+.splash-in img { width: 96px; height: 96px; border-radius: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.splash-name { font-family: var(--display); font-weight: 700; font-size: 2rem; letter-spacing: -.01em; }
+.splash-sub { font-size: .95rem; opacity: .85; }
+.splash-foot { position: absolute; bottom: calc(32px + env(safe-area-inset-bottom, 0px)); left: 0; right: 0; text-align: center; font-size: .85rem; display: grid; gap: 2px; opacity: .9; }
+:root[data-theme="dark"] .splash { background: #12324d; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .splash { background: #12324d; } }
+@media (prefers-reduced-motion: no-preference) {
+  .splash-in { animation: pop .6s ease-out both; }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+}
+.inapp { background: var(--surface); border: 1px solid var(--warm); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; font-size: .9rem; }
+.inapp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-link { font: inherit; font-weight: 600; text-decoration: none; padding: 9px 14px; border-radius: 10px; background: var(--accent); color: var(--bg); border: 1px solid var(--accent); cursor: pointer; }
+.btn-link.ghost { background: transparent; color: var(--accent); }
+footer { font-size: .75rem; color: var(--muted); display: grid; gap: 6px; padding: 0 4px; }
+footer a { color: var(--accent); }
+.loading { color: var(--muted); padding: 8px 0; }
+@media (min-width: 640px) {
+  .big { font-size: 5rem; }
+  .now-grid { grid-template-columns: repeat(4, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="splash" id="splash" role="status" aria-label="Brattskog-vær, versjon 1.0, utviklet av Grøtbekklia AS">
+  <div class="splash-in">
+    <img src="icon-192.png" alt="" width="96" height="96">
+    <div class="splash-name">Brattskog-vær</div>
+    <div class="splash-sub">Snittet av åtte værvarsler</div>
+  </div>
+  <div class="splash-foot">
+    <div>Utviklet av <b>Grøtbekklia AS</b></div>
+    <div>Versjon 1.0</div>
+  </div>
+</div>
+<script>
+  /* Skjul oppstartsbildet etter 3 sekunder uansett hva som skjer i resten av appen. */
+  (function () {
+    function hide() { var sp = document.getElementById("splash"); if (!sp) return; sp.className += " gone"; setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 600); }
+    setTimeout(hide, 3000);
+    window.addEventListener("error", function () { setTimeout(hide, 3000); });
+  })();
+</script>
+<div class="bar" id="bar">
+  <div class="wrap">
+    <div class="place">
+      <h1 id="placeName">Brattskog-vær</h1>
+      <div class="sub" id="placeSub">Finner posisjonen din …</div>
+    </div>
+    <button class="icon-btn" id="geoBtn" type="button" aria-label="Bruk min posisjon" title="Bruk min posisjon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
+    </button>
+    <button class="icon-btn" id="searchBtn" type="button" aria-label="Søk etter sted" aria-expanded="false" title="Søk etter sted">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
+    </button>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Tema: følger telefonen" title="Bytt mellom lyst og mørkt tema"></button>
+    <button class="icon-btn" id="refreshBtn" type="button" aria-label="Oppdater" title="Oppdater">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+    </button>
+  </div>
+  <div class="wrap searchPanel" id="searchPanel" hidden>
+    <form id="searchForm" autocomplete="off">
+      <input id="q" type="search" enterkeyhint="search" placeholder="Sted, f.eks. Bergen eller Göteborg" aria-label="Sted">
+      <button class="primary" type="submit">Søk</button>
+    </form>
+    <div class="results" id="results"></div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="inapp" id="inapp" hidden>
+    <div><b>Du har åpnet appen inne i Messenger eller Facebook.</b> Der virker ofte ikke posisjon, og du kan ikke legge appen på startskjermen. Åpne den i nettleseren i stedet.</div>
+    <div class="inapp-actions">
+      <a class="btn-link" id="openChrome" href="https://seriksso-maker.github.io/vaerappen/brattskog/" target="_blank" rel="noopener">Åpne i nettleseren</a>
+      <button type="button" class="btn-link ghost" id="copyLink">Kopier lenken</button>
+    </div>
+    <div class="small" id="inappHelp"></div>
+  </div>
+  <div class="notice" id="notice" hidden></div>
+
+  <section class="card" aria-label="Været nå">
+    <div id="now"><div class="loading">Henter varsler fra alle leverandørene …</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Neste 24 timer</h2>
+    <div class="hours" id="hours"></div>
+  </section>
+
+  <section class="card">
+    <h2>Temperatur og nedbør, 48 timer</h2>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>Snitt</span>
+      <span><i style="background:var(--band)"></i>Laveste til høyeste kilde</span>
+      <span><i style="background:var(--rain)"></i>Nedbør mm/t</span>
+    </div>
+    <div class="chart-wrap" id="chartWrap"></div>
+  </section>
+
+  <section class="card" aria-labelledby="snowH">
+    <h2 id="snowH">Snø</h2>
+    <div class="snow-grid" id="snowStats"></div>
+    <div id="snowDays"></div>
+    <p class="note">Snøfall er regnet som ca. 0,7 cm nysnø per mm nedbør som faller som snø. Snødybden kommer fra værmodellene og kan avvike mye fra det som faktisk ligger på bakken.</p>
+  </section>
+
+  <section class="card">
+    <h2>De neste dagene</h2>
+    <div class="days" id="days"></div>
+  </section>
+
+  <details class="card srcbox" id="srcBox">
+    <summary>
+      <span><h2>Leverandører</h2><span class="muted small" id="srcSummary">8 kilder i snittet</span></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div class="muted small">Neste time fra hver kilde. Huk av for å ta med i snittet.</div>
+    <div id="srcList"></div>
+  </details>
+
+  <footer>
+    <div>Brattskog-vær · versjon 1.0 (oppdatering <span id="build"></span>) · utviklet av Grøtbekklia AS</div>
+    <div>Data: <a href="https://api.met.no/" target="_blank" rel="noopener">MET Norway (Yr)</a>, CC BY 4.0 ·
+      <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI</a>, CC BY 4.0 ·
+      <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
+      Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
+      Stedsnavn: <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a>.</div>
+    <div>Snittet er et vanlig gjennomsnitt av kildene for samme time. Stort sprik mellom kildene betyr usikkert vær.</div>
+    <div id="updated"></div>
+  </footer>
+</main>
+
+<script>
+"use strict";
+const BUILD = 17; // øk ved hver publisering, og i version.json
+const H = 3600e3;
+const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
+
+/* ---------- Leverandører ---------- */
+const OM_MODELS = [
+  { id: "ecmwf_ifs025",         name: "ECMWF",         org: "Europeisk senter, via Open-Meteo" },
+  { id: "icon_seamless",        name: "DWD ICON",      org: "Tysk værtjeneste, via Open-Meteo" },
+  { id: "gfs_seamless",         name: "NOAA GFS",      org: "Amerikansk værtjeneste, via Open-Meteo" },
+  { id: "meteofrance_seamless", name: "Météo-France",  org: "Fransk værtjeneste, via Open-Meteo" },
+  { id: "ukmo_seamless",        name: "UK Met Office", org: "Britisk værtjeneste, via Open-Meteo" },
+  { id: "dmi_seamless",         name: "DMI",           org: "Dansk værtjeneste, via Open-Meteo" },
+];
+const SOURCES = [
+  { id: "met",  name: "Yr / MET Norway", org: "Meteorologisk institutt" },
+  { id: "smhi", name: "SMHI",            org: "Sveriges meteorologiska institut" },
+  ...OM_MODELS.map(m => ({ id: "om_" + m.id, name: m.name, org: m.org })),
+];
+
+async function getJSON(url) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } catch (e) {
+    throw new Error(e.name === "AbortError" ? "svarte ikke" : e.message);
+  } finally { clearTimeout(timer); }
+}
+const num = v => (typeof v === "number" && isFinite(v) && v > -90) ? v : null;
+
+/* Hver henter gir { instants: Map(tid -> {temp, wind}), precip: [{start, end, mm}] } */
+async function fetchMet(lat, lon) {
+  const d = await getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const instants = new Map(), precip = [];
+  d.properties.timeseries.forEach(e => {
+    const t = Date.parse(e.time), det = e.data.instant.details;
+    instants.set(t, { temp: num(det.air_temperature), wind: num(det.wind_speed) });
+    const n1 = e.data.next_1_hours, n6 = e.data.next_6_hours;
+    const sym = n => (n && n.summary && n.summary.symbol_code) || "";
+    const frozen = code => code.includes("snow") ? 1 : code.includes("sleet") ? 0.5 : 0;
+    const add = (n, len) => { const mm = num(n.details.precipitation_amount); precip.push({ start: t, end: t + len, mm, snow: mm === null ? null : mm * frozen(sym(n)) * SNOW_RATIO }); };
+    if (n1) add(n1, H); else if (n6) add(n6, 6 * H);
+  });
+  return { instants, precip };
+}
+
+async function fetchSmhi(lat, lon) {
+  const d = await getJSON(`https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/${lon.toFixed(4)}/lat/${lat.toFixed(4)}/data.json`);
+  const instants = new Map(), precip = [];
+  d.timeSeries.forEach(e => {
+    const t = Date.parse(e.time), x = e.data;
+    instants.set(t, { temp: num(x.air_temperature), wind: num(x.wind_speed) });
+    if (e.intervalParametersStartTime) {
+      const mm = num(x.precipitation_amount_mean), fp = x.precipitation_frozen_part;
+      const share = typeof fp === "number" && fp >= 0 ? Math.min(100, fp) / 100 : 0;
+      precip.push({ start: Date.parse(e.intervalParametersStartTime), end: t, mm, snow: mm === null ? null : mm * share * SNOW_RATIO });
+    }
+  });
+  return { instants, precip };
+}
+
+async function fetchOpenMeteo(lat, lon) {
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat.toFixed(4) + "&longitude=" + lon.toFixed(4) +
+    "&hourly=temperature_2m,wind_speed_10m,precipitation,snowfall,snow_depth,freezing_level_height&wind_speed_unit=ms&timezone=GMT&forecast_days=8&models=" +
+    OM_MODELS.map(m => m.id).join(",");
+  const d = await getJSON(url);
+  const times = d.hourly.time.map(s => Date.parse(s + ":00Z"));
+  const out = {};
+  OM_MODELS.forEach(m => {
+    const T = d.hourly["temperature_2m_" + m.id] || [], W = d.hourly["wind_speed_10m_" + m.id] || [], P = d.hourly["precipitation_" + m.id] || [];
+    const S = d.hourly["snowfall_" + m.id] || [], SD = d.hourly["snow_depth_" + m.id] || [], FL = d.hourly["freezing_level_height_" + m.id] || [];
+    const instants = new Map(), precip = [];
+    times.forEach((t, i) => {
+      const temp = num(T[i]), wind = num(W[i]);
+      const depth = num(SD[i]), fl = typeof FL[i] === "number" ? FL[i] : null;
+      if (temp !== null || wind !== null) instants.set(t, { temp, wind, depth: depth === null ? null : depth * 100, fl });
+      if (num(P[i]) !== null) precip.push({ start: t - H, end: t, mm: P[i], snow: num(S[i]) });
+    });
+    out["om_" + m.id] = instants.size ? { instants, precip } : null;
+  });
+  return out;
+}
+
+/* ---------- Virkelig temperatur nå ---------- */
+/* Yr nå (MET nowcast): temperatur nå beregnet fra målestasjoner og radar, med «føles som». Norden. */
+async function fetchNowcast(lat, lon) {
+  const d = await getJSON(`https://api.met.no/weatherapi/nowcast/2.0/complete?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const e = d.properties.timeseries[0], x = e.data.instant.details;
+  return { temp: num(x.air_temperature), feels: num(x.apparent_air_temperature), wind: num(x.wind_speed), time: Date.parse(e.time) };
+}
+/* Nærmeste SMHI-målestasjon med måling siste time (bare Sverige og grensenært). */
+let smhiStations = null;
+const distKm = (a, b, c, d) => { const R = 6371, r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * R; };
+async function fetchSmhiStation(lat, lon) {
+  if (!smhiStations) {
+    const j = await getJSON("https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/1.json");
+    smhiStations = j.station.filter(s => s.active && s.to > Date.now() - 3 * 3600e3).map(s => ({ id: s.key, name: s.name, lat: s.latitude, lon: s.longitude }));
+  }
+  const near = smhiStations.map(s => ({ ...s, dist: distKm(lat, lon, s.lat, s.lon) })).sort((a, b) => a.dist - b.dist).slice(0, 3).filter(s => s.dist <= 40);
+  for (const s of near) {
+    try {
+      const j = await getJSON(`https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/1/station/${s.id}/period/latest-hour/data.json`);
+      const v = j.value && j.value[j.value.length - 1];
+      if (v && v.value !== undefined && Date.now() - v.date < 3 * 3600e3) return { name: s.name.replace(/ A$| Aut$/, ""), dist: s.dist, temp: parseFloat(v.value), time: v.date };
+    } catch {}
+  }
+  return null;
+}
+/* Føles som (vindavkjøling) når Yr nå ikke dekker stedet. */
+function windChill(t, ms) {
+  if (t === null || ms === null || t > 10 || ms < 1.3) return t;
+  const v = Math.pow(ms * 3.6, 0.16);
+  return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
+}
+let obs = { now: null, station: null };
+
+async function placeName(lat, lon) {
+  try {
+    const j = await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=nb`);
+    const name = j.locality || j.city || j.principalSubdivision;
+    const detail = [j.city && j.city !== name ? j.city : null, j.principalSubdivision !== name ? j.principalSubdivision : null].filter(Boolean).join(", ");
+    return name ? { name, detail } : null;
+  } catch { return null; }
+}
+
+/* ---------- Tilstand ---------- */
+const store = {
+  get(k, f) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : f; } catch { return f; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+let place = store.get("brattskog.place", null);
+let disabled = new Set(store.get("brattskog.disabled", []));
+let data = {}, status = {}, lastLoad = 0;
+
+/* ---------- Beregning ---------- */
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+const active = () => SOURCES.filter(s => data[s.id] && !disabled.has(s.id));
+function valueAt(src, t) {
+  const d = data[src.id]; if (!d) return null;
+  const i = d.instants.get(t);
+  const p = d.precip.find(p => p.start === t && p.end === t + H);
+  return { temp: i ? i.temp : null, wind: i ? i.wind : null, precip: p ? p.mm : null, snow: p && p.snow !== undefined ? p.snow : null,
+    depth: i && i.depth !== undefined ? i.depth : null, fl: i && i.fl !== undefined ? i.fl : null };
+}
+function aggregate(vals, key) {
+  const v = vals.map(x => x && x[key]).filter(x => x !== null && x !== undefined);
+  if (!v.length) return null;
+  return { avg: mean(v), min: Math.min(...v), max: Math.max(...v), n: v.length };
+}
+function hourly(t0, hours) {
+  const rows = [];
+  for (let k = 0; k < hours; k++) {
+    const t = t0 + k * H, vals = active().map(s => valueAt(s, t));
+    rows.push({ t, temp: aggregate(vals, "temp"), wind: aggregate(vals, "wind"), precip: aggregate(vals, "precip"), snow: aggregate(vals, "snow") });
+  }
+  return rows;
+}
+/* Sum av nedbør eller snø for én kilde i et tidsrom; null hvis kilden dekker under 75 % av det. */
+function windowSum(d, from, to, key) {
+  let covered = 0, sum = 0;
+  d.precip.forEach(p => { if (p.start >= from && p.start < to && p[key] !== null && p[key] !== undefined) { covered += p.end - p.start; sum += p[key]; } });
+  return covered >= (to - from) * 0.75 ? sum : null;
+}
+function windowAgg(from, to, key) { return aggregate(active().map(s => ({ v: windowSum(data[s.id], from, to, key) })), "v"); }
+
+function daily(t0, nDays) {
+  const days = [], start = new Date(t0); start.setHours(0, 0, 0, 0);
+  for (let k = 0; k < nDays; k++) {
+    const d0 = new Date(start); d0.setDate(start.getDate() + k);
+    const d1 = new Date(d0); d1.setDate(d0.getDate() + 1);
+    const from = Math.max(d0.getTime(), t0), to = d1.getTime(), need = (to - from) * 0.75, per = [];
+    active().forEach(s => {
+      const d = data[s.id], temps = [], winds = [];
+      d.instants.forEach((v, t) => { if (t >= from && t < to) { if (v.temp !== null) temps.push(v.temp); if (v.wind !== null) winds.push(v.wind); } });
+      let covered = 0, sum = 0;
+      d.precip.forEach(p => { if (p.start >= from && p.start < to && p.mm !== null) { covered += p.end - p.start; sum += p.mm; } });
+      per.push({
+        tmax: temps.length >= 3 ? Math.max(...temps) : null,
+        tmin: temps.length >= 3 ? Math.min(...temps) : null,
+        wind: winds.length >= 3 ? Math.max(...winds) : null,
+        precip: covered >= need ? sum : null,
+        snow: windowSum(d, from, to, "snow"),
+      });
+    });
+    const a = key => aggregate(per, key);
+    days.push({ date: d0, tmax: a("tmax"), tmin: a("tmin"), wind: a("wind"), precip: a("precip"), snow: a("snow") });
+  }
+  return days.filter(d => d.tmax);
+}
+
+/* ---------- Visning ---------- */
+const $ = id => document.getElementById(id);
+const f1 = v => v === null || v === undefined ? "–" : (Math.round(v * 10) / 10).toLocaleString("nb-NO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const f0 = v => v === null || v === undefined ? "–" : (Math.round(v) || 0).toLocaleString("nb-NO");
+const tclass = v => v === null || v === undefined ? "" : (v >= 0 ? "warm" : "cold");
+const hh = t => new Date(t).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nextHour = () => Math.ceil(Date.now() / H) * H;
+const FLAKE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>';
+const PIN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-label="Din posisjon"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
+
+function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (err ? " err" : ""); }
+
+function renderPlace() {
+  if (!place) return;
+  $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
+  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon")
+    : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
+    : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
+  $("geoBtn").classList.toggle("on", !!place.gps);
+}
+
+function render() {
+  renderPlace();
+  if (!SOURCES.some(s => status[s.id])) return;
+  const t0 = nextHour(), n = active().length;
+  const rows = hourly(t0, 48), now = rows[0];
+
+  if (!n || !now.temp) {
+    $("now").innerHTML = `<div class="loading">Ingen kilder har data for dette stedet akkurat nå.</div>`;
+  } else {
+    const spread = now.temp.max - now.temp.min;
+    const s24 = windowAgg(t0, t0 + 24 * H, "snow"), depthNow = aggregate(active().map(s => valueAt(s, t0)), "depth");
+    const chip = spread <= 1.5 ? ["ok", "Kildene er enige"] : spread <= 3 ? ["", "Litt sprik mellom kildene"] : ["warn", "Stort sprik, usikkert"];
+    $("now").innerHTML = `
+      <div class="now-top">
+        <div>
+          <div class="lbl">Kl ${hh(t0)} · snitt av ${now.temp.n} kilder</div>
+          <div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div>
+          <div class="range">Fra ${f1(now.temp.min)}° til ${f1(now.temp.max)}°</div>
+          <span class="chip ${chip[0]}">${chip[1]}</span>
+        </div>
+        <div class="snowbox" aria-label="Snø">
+          <div class="lbl">${FLAKE}Snø</div>
+          <div class="sv">${s24 ? f1(s24.avg) : "–"}<small>cm</small></div>
+          <div class="sl">neste 24 timer</div>
+          <div class="sl">${depthNow ? "Snødybde " + f0(depthNow.avg) + " cm" : "Snødybde ukjent"}</div>
+        </div>
+      </div>
+      <div class="now-grid">
+        ${(() => {
+          const real = obs.now && obs.now.temp !== null ? obs.now : null, stn = obs.station;
+          const feels = real && real.feels !== null ? real.feels : windChill(now.temp.avg, now.wind ? now.wind.avg : null);
+          const realTxt = real ? `<div class="v ${tclass(real.temp)}">${f1(real.temp)}<small>°</small></div>
+              <div class="range">Yr nå, kl ${hh(real.time)}${stn ? `<br>${esc(stn.name)} ${f1(stn.temp)}° (målt kl ${hh(stn.time)}, ${f0(stn.dist)} km)` : ""}</div>`
+            : stn ? `<div class="v ${tclass(stn.temp)}">${f1(stn.temp)}<small>°</small></div><div class="range">${esc(stn.name)}, målt kl ${hh(stn.time)}, ${f0(stn.dist)} km unna</div>`
+            : `<div class="v">–</div><div class="range">${obsLoading ? "Henter …" : "Ingen måling for dette stedet"}</div>`;
+          return `<div><div class="lbl">Virkelig temp. nå</div>${realTxt}</div>
+            <div><div class="lbl">Føles som</div><div class="v ${tclass(feels)}">${f1(feels)}<small>°</small></div>
+              <div class="range">${real && real.feels !== null ? "Med vind og fuktighet, Yr nå" : "Med vindavkjøling"}</div></div>`;
+        })()}
+        <div><div class="lbl">Vind</div><div class="v">${f1(now.wind && now.wind.avg)}<small>m/s</small></div>
+          <div class="range">${now.wind ? f1(now.wind.min) + "–" + f1(now.wind.max) + " m/s" : "Ingen data"}</div></div>
+        <div><div class="lbl">Nedbør neste time</div><div class="v">${f1(now.precip && now.precip.avg)}<small>mm</small></div>
+          <div class="range">${now.precip ? f1(now.precip.min) + "–" + f1(now.precip.max) + " mm" : "Ingen data"}</div></div>
+      </div>`;
+  }
+
+  $("hours").innerHTML = rows.slice(0, 24).map(r => `
+    <div class="hour">
+      <div class="h">${String(new Date(r.t).getHours()).padStart(2, "0")}</div>
+      <div class="t ${r.temp ? tclass(r.temp.avg) : ""}">${r.temp ? f0(r.temp.avg) + "°" : "–"}</div>
+      ${r.snow && r.snow.avg >= 0.1 ? `<div class="p s">${f1(r.snow.avg)} cm</div>` : `<div class="p">${r.precip && r.precip.avg >= 0.05 ? f1(r.precip.avg) : ""}</div>`}
+      <div class="w">${r.wind ? f0(r.wind.avg) + " m/s" : ""}</div>
+    </div>`).join("");
+
+  renderChart(rows);
+  const dd = daily(t0, 7);
+  renderDays(dd);
+  renderSnow(t0, now, dd);
+  renderSources(t0, now);
+  $("updated").textContent = "Sist oppdatert kl " + hh(lastLoad || Date.now()) + " · " + n + " av " + SOURCES.length + " kilder i snittet";
+}
+
+function renderSources(t0, now) {
+  let html = "";
+  SOURCES.forEach(s => {
+    const v = data[s.id] ? valueAt(s, t0) : null, st = status[s.id], off = disabled.has(s.id);
+    const sub = !st ? "Henter …" : st === "ok" ? (v && v.temp !== null ? esc(s.org) : "Ingen data for denne timen") : "Feilet: " + esc(st);
+    html += `<label class="src ${off ? "off" : ""}">
+      <input type="checkbox" data-id="${s.id}" ${off ? "" : "checked"}>
+      <span class="n"><b>${esc(s.name)}</b><span class="${st && st !== "ok" ? "err" : ""}">${sub}</span></span>
+      <span class="tv ${v ? tclass(v.temp) : ""}">${v && v.temp !== null ? f1(v.temp) + "°" : "–"}</span>
+      <span class="ov">${v && v.wind !== null ? f1(v.wind) + " m/s" : "–"}<br>${v && v.precip !== null ? f1(v.precip) + " mm" : "–"}</span>
+    </label>`;
+  });
+  if (now && now.temp) {
+    html += `<div class="src avg"><span></span><span class="n"><b>Snitt</b></span>
+      <span class="tv ${tclass(now.temp.avg)}">${f1(now.temp.avg)}°</span>
+      <span class="ov">${f1(now.wind && now.wind.avg)} m/s<br>${f1(now.precip && now.precip.avg)} mm</span></div>`;
+  }
+  $("srcList").innerHTML = html;
+  const nOn = active().length, nOk = SOURCES.filter(s => data[s.id]).length;
+  $("srcSummary").textContent = nOn + " av " + SOURCES.length + " kilder i snittet" + (nOk < SOURCES.length && SOURCES.some(s => status[s.id]) ? " · " + (SOURCES.length - nOk) + " svarte ikke" : "");
+  $("srcList").querySelectorAll("input[type=checkbox]").forEach(cb => cb.addEventListener("change", () => {
+    cb.checked ? disabled.delete(cb.dataset.id) : disabled.add(cb.dataset.id);
+    store.set("brattskog.disabled", [...disabled]);
+    render();
+  }));
+}
+
+function ptype(precip, snow) {
+  if (!precip || precip.avg < 0.2) return ["", "Opphold"];
+  const share = snow ? (snow.avg / SNOW_RATIO) / precip.avg : 0;
+  return share >= 0.7 ? ["snow", "Snø"] : share >= 0.25 ? ["sleet", "Sludd"] : ["", "Regn"];
+}
+function renderSnow(t0, now, days) {
+  const s24 = windowAgg(t0, t0 + 24 * H, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
+  const vals = active().map(s => valueAt(s, t0));
+  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { fl: Math.max(0, v.fl) } : null), "fl");
+  const stat = (label, v, unit, sub) => `<div><div class="lbl">${label}</div><div class="v">${v}<small>${unit}</small></div><div class="range">${sub}</div></div>`;
+  const rng = (a, unit, dec) => a ? (a.n > 1 && Math.round(a.max * 10) !== Math.round(a.min * 10) ? (dec ? f1(a.min) + "–" + f1(a.max) : f0(a.min) + "–" + f0(a.max)) + " " + unit + " · " : "") + a.n + (a.n === 1 ? " kilde" : " kilder") : "Ingen data";
+  $("snowStats").innerHTML =
+    stat("Snøfall neste 24 t", s24 ? f1(s24.avg) : "–", "cm", rng(s24, "cm", true)) +
+    stat("Snøfall neste 7 døgn", s7 ? f1(s7.avg) : "–", "cm", rng(s7, "cm", true)) +
+    stat("Snødybde nå (modell)", depth ? f0(depth.avg) : "–", "cm", rng(depth, "cm")) +
+    stat("Nullgradersgrense", fl ? f0(Math.round(fl.avg / 10) * 10) : "–", "moh.", fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken · " : "") + rng(fl, "m") : "Ingen data");
+  const today = new Date().toDateString();
+  const any = days.some(d => d.snow && d.snow.avg >= 0.1);
+  $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
+    days.map(d => {
+      const [cls, txt] = ptype(d.precip, d.snow);
+      const cm = d.snow ? d.snow.avg : 0;
+      return `<div class="sday"><div class="d">${d.date.toDateString() === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
+        <span class="ptype ${cls}">${txt}</span>
+        <div class="c ${cm < 0.1 ? "zero" : ""}">${cm < 0.1 ? "0 cm" : f1(cm) + " cm"}</div></div>`;
+    }).join("");
+}
+
+function renderDays(days) {
+  const today = new Date().toDateString();
+  $("days").innerHTML = days.map(d => `
+    <div class="day">
+      <div class="d">${d.date.toDateString() === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
+      <div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
+      <div class="w">${d.wind ? f0(d.wind.avg) + " m/s" : "–"}</div>
+      <div class="t"><span class="${tclass(d.tmax.avg)}">${f0(d.tmax.avg)}°</span> <span class="muted">/</span> <span class="${tclass(d.tmin.avg)}">${f0(d.tmin.avg)}°</span></div>
+    </div>`).join("") || `<div class="muted">Ingen dagsdata.</div>`;
+}
+
+function renderChart(rows) {
+  const wrap = $("chartWrap");
+  const W = Math.max(320, Math.round(wrap.clientWidth || 680)), Hh = W < 520 ? 220 : 250, L = 30, R = 30, T = 14, B = 24, PH = 50;
+  const pts = rows.filter(r => r.temp);
+  if (pts.length < 2) { wrap.innerHTML = `<div class="muted">For lite data til graf.</div>`; return; }
+  const lo = Math.floor(Math.min(...pts.map(r => r.temp.min)) - 1), hi = Math.ceil(Math.max(...pts.map(r => r.temp.max)) + 1);
+  const pMax = Math.max(2, ...rows.map(r => r.precip ? r.precip.avg : 0));
+  const tempBottom = Hh - B - PH - 8;
+  const x = i => L + (W - L - R) * i / (rows.length - 1);
+  const y = v => T + (tempBottom - T) * (hi - v) / (hi - lo);
+  const py = v => (Hh - B) - PH * v / pMax;
+  const step = Math.max(1, Math.round((hi - lo) / 4));
+  let g = "";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
+  }
+  if (lo < 0 && hi > 0) g += `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${Hh - B}" y2="${Hh - B}" stroke="var(--line)"/>`;
+  g += `<text x="${W - R + 4}" y="${py(pMax) + 4}">${f0(pMax)}</text><text x="${W - R + 4}" y="${Hh - B}">mm</text>`;
+  const every = W < 520 ? 12 : 6;
+  rows.forEach((r, i) => {
+    const d = new Date(r.t);
+    if (d.getHours() === 0) g += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${Hh - B}" stroke="var(--line)"/><text x="${x(i) + 4}" y="${T - 2}">${d.toLocaleDateString("nb-NO", { weekday: "short" })}</text>`;
+    if (d.getHours() % every === 0) g += `<text x="${x(i)}" y="${Hh - 6}" text-anchor="middle">${String(d.getHours()).padStart(2, "0")}</text>`;
+  });
+  const bw = Math.max(2, (W - L - R) / rows.length - 1.5);
+  rows.forEach((r, i) => { if (r.precip && r.precip.avg > 0) g += `<rect x="${x(i) - bw / 2}" y="${py(r.precip.avg)}" width="${bw}" height="${(Hh - B) - py(r.precip.avg)}" fill="var(--rain)" rx="1"/>`; });
+  const idx = rows.map((r, i) => r.temp ? i : -1).filter(i => i >= 0);
+  g += `<polygon points="${idx.map(i => `${x(i)},${y(rows[i].temp.max)}`).join(" ")} ${idx.slice().reverse().map(i => `${x(i)},${y(rows[i].temp.min)}`).join(" ")}" fill="var(--band)"/>`;
+  g += `<polyline points="${idx.map(i => `${x(i)},${y(rows[i].temp.avg)}`).join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  g += `<circle cx="${x(idx[0])}" cy="${y(rows[idx[0]].temp.avg)}" r="4" fill="var(--accent)"/>`;
+  g += `<line id="cur" x1="0" x2="0" y1="${T}" y2="${Hh - B}" stroke="var(--fg)" opacity="0"/>`;
+  wrap.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Temperatur og nedbør neste 48 timer">${g}</svg><div class="tip" id="tip" hidden></div>`;
+  const svg = wrap.querySelector("svg"), tip = $("tip"), cur = svg.querySelector("#cur");
+  const show = ev => {
+    const rect = svg.getBoundingClientRect(), sx = (ev.clientX - rect.left) * W / rect.width;
+    const i = Math.max(0, Math.min(rows.length - 1, Math.round((sx - L) / (W - L - R) * (rows.length - 1))));
+    const r = rows[i]; if (!r.temp) return;
+    cur.setAttribute("x1", x(i)); cur.setAttribute("x2", x(i)); cur.setAttribute("opacity", ".35");
+    tip.hidden = false;
+    tip.innerHTML = `<b>${cap(new Date(r.t).toLocaleString("nb-NO", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</b> · ${f1(r.temp.avg)}° · ${f1(r.wind && r.wind.avg)} m/s · ${f1(r.precip && r.precip.avg)} mm`;
+    const px = x(i) * rect.width / W;
+    tip.style.left = Math.min(Math.max(0, px - tip.offsetWidth / 2), rect.width - tip.offsetWidth) + "px";
+  };
+  svg.addEventListener("pointerdown", show);
+  svg.addEventListener("pointermove", show);
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; cur.setAttribute("opacity", "0"); });
+}
+
+/* ---------- Lasting ---------- */
+let loadId = 0, manualRefresh = false, obsLoading = false;
+async function load() {
+  if (!place) return;
+  const my = ++loadId;
+  const refresh = $("refreshBtn"); refresh.classList.add("spin");
+  const fresh = {}, st = {};
+  const { lat, lon } = place;
+  const jobs = [
+    fetchMet(lat, lon).then(d => { fresh.met = d; st.met = "ok"; }, e => { st.met = e.message; }),
+    fetchSmhi(lat, lon).then(d => { fresh.smhi = d; st.smhi = "ok"; }, e => { st.smhi = e.message.includes("404") ? "utenfor SMHIs kartområde" : e.message; }),
+    fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
+      e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
+  ];
+  obsLoading = true; obs = { now: null, station: null };
+  Promise.allSettled([
+    fetchNowcast(lat, lon).then(v => { if (my === loadId) obs.now = v; }),
+    fetchSmhiStation(lat, lon).then(v => { if (my === loadId) obs.station = v; }),
+  ]).then(() => { if (my === loadId) { obsLoading = false; if (SOURCES.some(s => status[s.id])) render(); } });
+  const first = !SOURCES.some(s => status[s.id]);
+  jobs.forEach(j => j.then(() => { if (my === loadId && first) { data = { ...fresh }; status = { ...st }; render(); } }));
+  await Promise.all(jobs);
+  if (my !== loadId) return;
+  data = fresh; status = st; lastLoad = Date.now();
+  refresh.classList.remove("spin");
+  if (manualRefresh) { manualRefresh = false; showNotice("Oppdatert kl " + hh(lastLoad)); setTimeout(() => { if ($("notice").textContent.startsWith("Oppdatert")) showNotice(""); }, 2500); }
+  render();
+}
+
+function setPlace(p, { reload = true, force = false } = {}) {
+  const moved = !place || Math.abs(place.lat - p.lat) > 0.01 || Math.abs(place.lon - p.lon) > 0.01;
+  place = p; store.set("brattskog.place", p);
+  if (moved) { data = {}; status = {}; $("now").innerHTML = `<div class="loading">Henter varsler fra alle leverandørene …</div>`; }
+  renderPlace();
+  if (reload && (force || moved || Date.now() - lastLoad > 10 * 60e3)) load();
+}
+
+function locationHelp() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua)) return "På iPhone: Innstillinger → Personvern og sikkerhet → Stedstjenester. Slå på Stedstjenester, åpne «Safari-nettsteder» og velg «Ved bruk av appen». Åpne appen på nytt og trykk på posisjonsknappen.";
+  if (/Android/.test(ua)) return "På Android: 1) Slå på Posisjon i hurtiginnstillingene. 2) Innstillinger → Apper → Chrome → Tillatelser → Posisjon → Tillat. 3) I Chrome: ⋮ → Innstillinger → Nettstedsinnstillinger → Posisjon, og sjekk at seriksso-maker.github.io ikke er blokkert. Trykk så på posisjonsknappen.";
+  return "Tillat posisjon for denne siden i nettleseren, og trykk på posisjonsknappen.";
+}
+
+let geoFailed = false, manualPick = false;
+/* Når GPS ikke virker: omtrentlig sted ut fra nettverket (IP). Kan bomme med mange mil på mobilnett. */
+async function ipFallback(userAsked) {
+  if (manualPick && !userAsked) { renderPlace(); return; }
+  try {
+    const j = await getJSON("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=nb");
+    if (typeof j.latitude === "number" && typeof j.longitude === "number") {
+      const name = j.city || j.locality || j.principalSubdivision || "Omtrentlig sted";
+      setPlace({ name, detail: j.principalSubdivision && j.principalSubdivision !== name ? j.principalSubdivision : "", lat: j.latitude, lon: j.longitude, gps: false, approx: true }, { force: userAsked });
+      return;
+    }
+  } catch {}
+  if (!place) setPlace({ name: "Oslo", detail: "Norge", lat: 59.9139, lon: 10.7522 });
+  else { renderPlace(); if (userAsked) load(); }
+}
+function locate(userAsked, retry) {
+  if (!navigator.geolocation) { geoFailed = true; showNotice("Nettleseren gir ikke posisjon. Viser omtrentlig sted ut fra nettverket.", true); ipFallback(userAsked); return; }
+  if (!window.isSecureContext) { showNotice("Posisjon virker bare når appen åpnes fra https://seriksso-maker.github.io/vaerappen/brattskog/.", true); }
+  const btn = $("geoBtn"); btn.classList.add("spin");
+  if (!place || place.gps) $("placeSub").textContent = "Finner posisjonen din …";
+  navigator.geolocation.getCurrentPosition(async pos => {
+    if (manualPick && !userAsked) { btn.classList.remove("spin"); return; }
+    btn.classList.remove("spin"); showNotice(""); geoFailed = false;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    const known = place && place.gps && Math.abs(place.lat - lat) < 0.01 && Math.abs(place.lon - lon) < 0.01;
+    setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true }, { force: userAsked });
+    const nm = await placeName(lat, lon);
+    if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("brattskog.place", place); renderPlace(); }
+  }, err => {
+    // Tidsavbrudd eller ingen posisjon: prøv én gang til med GPS, som kan ta litt lenger tid.
+    if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
+    btn.classList.remove("spin"); geoFailed = true;
+    if (err.code === 1) showNotice("Appen får ikke se posisjonen din, så den viser et omtrentlig sted ut fra nettverket. " + locationHelp(), true);
+    else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
+    ipFallback(userAsked);
+  }, retry ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60e3 });
+}
+
+/* ---------- Tema: følger telefonen, lyst eller mørkt ---------- */
+const THEMES = {
+  auto:  { label: "følger telefonen", icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>' },
+  light: { label: "lyst", icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' },
+  dark:  { label: "mørkt", icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>' },
+};
+let theme = store.get("brattskog.themeChoice", null) || (document.documentElement.getAttribute("data-theme") || "auto");
+function applyTheme(announce) {
+  const root = document.documentElement;
+  if (theme === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", theme);
+  try { theme === "auto" ? localStorage.removeItem("brattskog.theme") : localStorage.setItem("brattskog.theme", theme); } catch {}
+  const t = THEMES[theme], btn = $("themeBtn");
+  btn.innerHTML = t.icon; btn.setAttribute("aria-label", "Tema: " + t.label);
+  let dark = theme === "dark";
+  try { if (theme === "auto") dark = matchMedia("(prefers-color-scheme: dark)").matches; } catch {}
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute("content", dark ? "#0f171e" : "#eef3f6"));
+  if (announce) { showNotice("Tema: " + t.label); setTimeout(() => { if ($("notice").textContent.startsWith("Tema")) showNotice(""); }, 2000); }
+  if (SOURCES.some(s => status[s.id])) render();
+}
+$("themeBtn").addEventListener("click", () => {
+  theme = theme === "auto" ? "light" : theme === "light" ? "dark" : "auto";
+  store.set("brattskog.themeChoice", theme);
+  applyTheme(true);
+});
+try {
+  const mq = matchMedia("(prefers-color-scheme: dark)"), onChange = () => { if (theme === "auto") applyTheme(false); };
+  mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
+} catch {}
+applyTheme(false);
+
+/* ---------- Knapper ---------- */
+$("geoBtn").addEventListener("click", () => { manualPick = false; locate(true); });
+$("refreshBtn").addEventListener("click", () => { manualRefresh = true; $("refreshBtn").classList.add("spin"); place && place.gps ? locate(true) : load(); });
+$("searchBtn").addEventListener("click", () => {
+  const p = $("searchPanel"); p.hidden = !p.hidden;
+  $("searchBtn").setAttribute("aria-expanded", String(!p.hidden));
+  $("searchBtn").classList.toggle("on", !p.hidden);
+  if (!p.hidden) $("q").focus();
+});
+function closeSearch() { $("searchPanel").hidden = true; $("searchBtn").classList.remove("on"); $("searchBtn").setAttribute("aria-expanded", "false"); $("results").innerHTML = ""; $("q").value = ""; $("q").blur(); }
+
+let searchId = 0, searchTimer;
+/* Stedsøk fra tre kilder: Open-Meteo (byer i hele verden), Kartverket (alle norske stedsnavn)
+   og Photon/OpenStreetMap som reserve. Den som svarer, gir treff. */
+async function searchOpenMeteo(q) {
+  const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=nb&format=json`);
+  return (d.results || []).map(r => ({ name: r.name, detail: [r.admin1, r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude }));
+}
+async function searchKartverket(q) {
+  const d = await getJSON(`https://ws.geonorge.no/stedsnavn/v1/navn?sok=${encodeURIComponent(q + "*")}&fuzzy=true&treffPerSide=8&utkoordsys=4258`);
+  return (d.navn || []).filter(n => n.representasjonspunkt).map(n => ({
+    name: n["skrivemåte"],
+    detail: [n.navneobjekttype && n.navneobjekttype.toLowerCase(), n.kommuner && n.kommuner[0] && n.kommuner[0].kommunenavn, n.fylker && n.fylker[0] && n.fylker[0].fylkesnavn.split(" - ")[0]].filter(Boolean).join(", "),
+    lat: n.representasjonspunkt.nord, lon: n.representasjonspunkt["øst"],
+  }));
+}
+async function searchPhoton(q) {
+  const d = await getJSON(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6`);
+  return (d.features || []).map(f => ({ name: f.properties.name, detail: [f.properties.state, f.properties.country].filter(Boolean).join(", "), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
+}
+async function doSearch(q, fromSubmit) {
+  const my = ++searchId;
+  if (q.length < 2) { $("results").innerHTML = ""; return; }
+  $("results").innerHTML = `<span class="muted small">Søker etter «${esc(q)}» …</span>`;
+  const settled = await Promise.allSettled([searchOpenMeteo(q), searchKartverket(q)]);
+  let res = [], errors = [];
+  settled.forEach(x => x.status === "fulfilled" ? res.push(...x.value) : errors.push(x.reason && x.reason.message));
+  if (!res.length) { try { res = await searchPhoton(q); } catch (e) { errors.push(e.message); } }
+  if (my !== searchId) return;
+  // Fjern doble treff (samme navn innen ca. 2 km)
+  const seen = [];
+  res = res.filter(r => r.name && typeof r.lat === "number" && !seen.some(x => x.name === r.name && Math.abs(x.lat - r.lat) < 0.02 && Math.abs(x.lon - r.lon) < 0.04) && seen.push(r)).slice(0, 12);
+  if (fromSubmit) $("q").blur(); // lukk tastaturet så treffene synes
+  if (!res.length) {
+    $("results").innerHTML = errors.length >= 2
+      ? `<span class="muted small">Stedsøket svarte ikke (${esc(errors.join("; "))}). Sjekk nettet og prøv igjen.</span>`
+      : `<span class="muted small">Fant ikke «${esc(q)}». Prøv en annen skrivemåte eller et større sted i nærheten.</span>`;
+    return;
+  }
+  $("results").innerHTML = res.map((r, i) => `<button type="button" data-i="${i}"><b>${esc(r.name)}</b> <span class="muted">${esc(r.detail)}</span></button>`).join("");
+  $("results").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    const r = res[+b.dataset.i];
+    closeSearch(); showNotice(""); manualPick = true;
+    setPlace({ name: r.name, detail: r.detail, lat: r.lat, lon: r.lon, gps: false, manual: true });
+  }));
+}
+$("searchForm").addEventListener("submit", ev => { ev.preventDefault(); clearTimeout(searchTimer); doSearch($("q").value.trim(), true); });
+$("q").addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.keyCode === 13) { ev.preventDefault(); clearTimeout(searchTimer); doSearch($("q").value.trim(), true); } });
+$("q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => doSearch($("q").value.trim(), false), 350); });
+
+window.addEventListener("scroll", () => $("bar").classList.toggle("scrolled", window.scrollY > 4), { passive: true });
+let lastW = window.innerWidth, rz;
+window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; render(); } }, 200); });
+
+/* Når appen hentes fram igjen: ny posisjon og nye tall hvis det er over 10 minutter siden. */
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastLoad > 10 * 60e3) { manualPick ? load() : locate(false); }
+});
+
+
+/* ---------- Åpnet inne i Messenger, Facebook eller Instagram? ---------- */
+(function inAppCheck() {
+  const ua = navigator.userAgent || "";
+  if (!/FBAN|FBAV|FB_IAB|FBIOS|Messenger|Orca-Android|Instagram/i.test(ua)) return;
+  $("inapp").hidden = false;
+  const url = "https://seriksso-maker.github.io/vaerappen/brattskog/";
+  if (/Android/i.test(ua)) {
+    $("openChrome").href = "intent://seriksso-maker.github.io/vaerappen/brattskog/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+    $("inappHelp").textContent = "Virker ikke knappen: trykk på ⋮ øverst til høyre og velg «Åpne i Chrome».";
+  } else {
+    $("inappHelp").textContent = "Virker ikke knappen: trykk på ••• eller kompasset nederst og velg «Åpne i Safari».";
+  }
+  $("copyLink").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(url); $("copyLink").textContent = "Lenken er kopiert"; }
+    catch { $("copyLink").textContent = url; }
+  });
+})();
+
+/* ---------- Oppstart: vis sist brukte sted straks, og finn posisjonen ---------- */
+if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
+locate(false);
+
+/* ---------- Ny versjon? Last inn på nytt, også når appen hentes fram fra bakgrunnen ---------- */
+async function checkUpdate() {
+  if (location.protocol !== "https:") return;
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    const v = await r.json();
+    if (v.build > BUILD) {
+      const key = "brattskog.reloadedFor";
+      let done = null; try { done = sessionStorage.getItem(key); } catch {}
+      if (done === String(v.build)) return;
+      try { sessionStorage.setItem(key, String(v.build)); } catch {}
+      try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update(); } catch {}
+      location.reload();
+    }
+  } catch {}
+}
+$("build").textContent = BUILD;
+checkUpdate();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+}
+</script>
+</body>
+</html>
