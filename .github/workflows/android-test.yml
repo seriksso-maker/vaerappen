@@ -21,9 +21,7 @@ jobs:
         with: { gradle-version: "8.14.3" }
       - name: Bygg (som gammel versjon 1, for å teste oppdatering)
         working-directory: android
-        env:
-          GITHUB_RUN_NUMBER: "1"
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleRelease -PbuildNo=1
       - name: Sjekk signatur
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)

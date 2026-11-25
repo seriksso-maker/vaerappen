@@ -3,7 +3,7 @@ plugins {
 }
 
 // Versjonsnummer: 1.0, og byggnummeret fra GitHub (øker for hver bygging)
-def buildNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer
+def buildNo = (project.findProperty("buildNo") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1") as Integer
 
 android {
     namespace "no.grotbekklia.vaer"
