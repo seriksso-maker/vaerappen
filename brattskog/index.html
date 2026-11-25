@@ -330,7 +330,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 18; // øk ved hver publisering, og i version.json
+const BUILD = 19; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -447,7 +447,7 @@ function windChill(t, ms) {
 }
 /* Nærmeste offentlige Netatmo-stasjoner, via vårt eget mellomledd (holder Netatmo-nøklene hemmelige).
    Tom adresse = slått av. Se netatmo-proxy/README.md. */
-const NETATMO_URL = "";
+const NETATMO_URL = "https://netatmo-vaer.seriksso.workers.dev/";
 async function fetchNetatmo(lat, lon) {
   if (!NETATMO_URL) return null;
   const j = await getJSON(`${NETATMO_URL}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
