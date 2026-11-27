@@ -387,7 +387,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 42; // øk ved hver publisering, og i version.json
+const BUILD = 43; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -797,7 +797,7 @@ function renderPlace() {
   if (!place) return;
   toAndroid();
   $("placeName").innerHTML = (place.gps ? PIN : "") + "<span>" + esc(place.name) + "</span>";
-  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon")
+  $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
   $("geoBtn").classList.toggle("on", !!place.gps);
@@ -1160,9 +1160,9 @@ function locate(userAsked, retry) {
   navigator.geolocation.getCurrentPosition(async pos => {
     if (manualPick && !userAsked) { btn.classList.remove("spin"); return; }
     btn.classList.remove("spin"); showNotice(""); geoFailed = false;
-    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude, acc = Math.round(pos.coords.accuracy || 0);
     const known = place && place.gps && Math.abs(place.lat - lat) < 0.01 && Math.abs(place.lon - lon) < 0.01;
-    setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true }, { force: userAsked });
+    setPlace({ name: known ? place.name : "Din posisjon", detail: known ? place.detail : "", lat, lon, gps: true, acc }, { force: userAsked });
     const nm = await placeName(lat, lon);
     if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
     startFollow();
@@ -1172,8 +1172,10 @@ function locate(userAsked, retry) {
     btn.classList.remove("spin"); geoFailed = true;
     if (err.code === 1) showNotice("Appen får ikke se posisjonen din, så den viser et omtrentlig sted ut fra nettverket. " + locationHelp(), true);
     else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
-    ipFallback(userAsked);
-  }, retry ? { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 } : { enableHighAccuracy: false, timeout: 10000, maximumAge: 5 * 60e3 });
+    // Fant ikke GPS i tide: vis omtrentlig sted, men fortsett å lytte etter GPS og bytt når den kommer.
+    ipFallback(userAsked).then(() => { if (err.code !== 1) startFollow(); });
+  // Alltid GPS (ikke bare mobilnettet, som kan bomme med mange mil på hytta). Andre forsøk venter lenger på GPS.
+  }, retry ? { enableHighAccuracy: true, timeout: 45000, maximumAge: 0 } : { enableHighAccuracy: true, timeout: 15000, maximumAge: 60e3 });
 }
 
 /* Følg posisjonen mens appen er åpen (f.eks. i bil): nytt sted og nytt vær når du har flyttet deg minst 3 km,
@@ -1182,17 +1184,24 @@ let watchId = null, lastFollow = 0;
 const FOLLOW_KM = 3;
 function kmBetween(a, b, c, d) { const r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * 6371; }
 function startFollow() {
-  if (watchId !== null || !navigator.geolocation || manualPick || !place || !place.gps) return;
+  if (watchId !== null || !navigator.geolocation || manualPick || !place || !(place.gps || place.approx)) return;
   watchId = navigator.geolocation.watchPosition(async pos => {
-    if (manualPick || !place || !place.gps) { stopFollow(); return; }
+    if (manualPick || !place || !(place.gps || place.approx)) { stopFollow(); return; }
     if (document.visibilityState !== "visible") return;
-    const lat = pos.coords.latitude, lon = pos.coords.longitude;
-    if (kmBetween(place.lat, place.lon, lat, lon) < FOLLOW_KM || Date.now() - lastFollow < 120e3) return;
+    const lat = pos.coords.latitude, lon = pos.coords.longitude, acc = Math.round(pos.coords.accuracy || 0);
+    const km = kmBetween(place.lat, place.lon, lat, lon);
+    // Bedre GPS-posisjon enn den vi har (f.eks. første svar kom fra mobilnettet): bytt med en gang.
+    const sharper = place.approx || (acc && place.acc && acc < place.acc / 2 && km * 1000 > Math.max(500, acc));
+    if (place.approx) { showNotice(""); geoFailed = false; }
+    if (!sharper && (km < FOLLOW_KM || Date.now() - lastFollow < 120e3)) {
+      if (acc && place.acc && acc < place.acc && km < 1) { place.acc = acc; store.set("snitt.place", place); renderPlace(); }
+      return;
+    }
     lastFollow = Date.now();
-    setPlace({ name: "Oppdaterer sted …", detail: "", lat, lon, gps: true });
+    setPlace({ name: "Oppdaterer sted …", detail: "", lat, lon, gps: true, acc });
     const nm = await placeName(lat, lon);
     if (nm && place.gps && place.lat === lat) { place.name = nm.name; place.detail = nm.detail; store.set("snitt.place", place); renderPlace(); }
-  }, () => {}, { enableHighAccuracy: false, maximumAge: 60e3, timeout: 120e3 });
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 30e3, timeout: 120e3 });
 }
 function stopFollow() { if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
 
