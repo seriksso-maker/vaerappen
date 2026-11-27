@@ -433,7 +433,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Målt snødybde: SMHI.</div>
     <div>Snittet er et gjennomsnitt av kildene for samme time. De første to døgnene teller Yr, FMI HARMONIE, SMHI og FMI mer, fordi de er laget for Norden og ser terrenget best. Yr får høyden til akkurat ditt punkt. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
   </footer>
@@ -450,7 +450,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 52; // øk ved hver publisering, og i version.json
+const BUILD = 53; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -610,6 +610,26 @@ async function fetchNowcast(lat, lon) {
 /* Nærmeste SMHI-målestasjon med måling siste time (bare Sverige og grensenært). */
 let smhiStations = null;
 const distKm = (a, b, c, d) => { const R = 6371, r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r; return Math.sqrt(x * x + y * y) * R; };
+/* Målt snødybde: nærmeste svenske SMHI-stasjon (måles én gang i døgnet, kl 07). */
+let smhiSnowStations = null;
+async function fetchSnowObs(lat, lon) {
+  if (!smhiSnowStations) {
+    const j = await getJSON("https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/8.json");
+    smhiSnowStations = j.station.filter(s => s.active && s.to > Date.now() - 4 * 864e5).map(s => ({ id: s.key, name: s.name, lat: s.latitude, lon: s.longitude, h: s.height }));
+  }
+  const near = smhiSnowStations.map(s => ({ ...s, dist: distKm(lat, lon, s.lat, s.lon) })).sort((a, b) => a.dist - b.dist).slice(0, 3).filter(s => s.dist <= 60);
+  for (const s of near) {
+    try {
+      const j = await getJSON(`https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/8/station/${s.id}/period/latest-months/data.json`);
+      const series = (j.value || []).map(v => ({ d: isoDay(v.date), t: v.date, cm: parseFloat(v.value) * 100 })).filter(v => isFinite(v.cm));
+      const last = series[series.length - 1];
+      if (last && Date.now() - last.t < 4 * 864e5)
+        return { name: s.name.replace(/ D$| A$| Aut$/, ""), dist: s.dist, h: Math.round(s.h), depth: last.cm, time: last.t, series };
+    } catch {}
+  }
+  return null;
+}
+const snowObsTxt = o => `${esc(o.name)}, ${f0(o.dist)} km unna · målt ${new Date(o.time).toLocaleDateString("nb-NO", { day: "numeric", month: "short" })}`;
 async function fetchSmhiStation(lat, lon) {
   if (!smhiStations) {
     const j = await getJSON("https://opendata-download-metobs.smhi.se/api/version/1.0/parameter/1.json");
@@ -648,7 +668,7 @@ async function fetchNetatmo(lat, lon) {
     return { error: true };
   }
 }
-let obs = { now: null, station: null, netatmo: null };
+let obs = { now: null, station: null, netatmo: null, snow: null };
 
 /* Nærmeste stedsnavn fra Kartverket (samme kilde som Yr bruker i Norge): grend, bygd eller tettsted. */
 const PLACE_TYPES = ["By", "Tettsted", "Tettsteddel", "Bydel", "Tettbebyggelse", "Bygd", "Grend", "Boligfelt", "Hyttefelt"];
@@ -961,8 +981,9 @@ function snowPanel(t0) {
     <div class="ntsum">
       <div><span class="lbl">24 t</span><b>${s24 ? f1(s24.avg) : "–"} cm</b></div>
       <div><span class="lbl">7 døgn</span><b>${s7 ? f1(s7.avg) : "–"} cm</b></div>
-      <div><span class="lbl">Dybde</span><b>${depth ? f0(depth.avg) : "–"} cm</b></div>
+      <div><span class="lbl">${obs.snow ? "Målt" : "Dybde"}</span><b>${obs.snow ? f0(obs.snow.depth) : depth ? f0(depth.avg) : "–"} cm</b></div>
     </div>
+    ${obs.snow ? `<div class="msg">Målt snødybde: ${snowObsTxt(obs.snow)}. Modellene sier ${depth ? f0(depth.avg) + " cm" : "ingenting"}.</div>` : ""}
     <div class="msg">${fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken." : `Nullgradersgrense ca. ${f0(Math.round(fl.avg / 10) * 10)} moh.`) : ""}${s24 && s24.n > 1 ? ` Kildene spriker fra ${f1(s24.min)} til ${f1(s24.max)} cm.` : ""}</div>
     ${blocks.length ? `<div style="display:grid;gap:6px">${blocks.map(b => `<div class="sblk"><span>kl ${String(new Date(b.t).getHours()).padStart(2, "0")}</span>
       <span class="bar"><i style="width:${b.sn ? Math.max(3, 100 * b.sn / bmax) : 0}%"></i></span>
@@ -1009,7 +1030,7 @@ function render() {
         <div class="mini snow${openMini === "snow" ? " open" : ""}" id="snowBox" role="button" tabindex="0" aria-expanded="${openMini === "snow"}" aria-label="Snø, trykk for mer info">
           <div class="lbl">${FLAKE}Snø 24 t<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
           <div class="mv">${s24 ? f1(s24.avg) : "–"}<small>cm</small></div>
-          <div class="ms">${depthNow ? "Dybde " + f0(depthNow.avg) + " cm" : "Dybde ukjent"}</div>
+          <div class="ms">${obs.snow ? "Målt " + f0(obs.snow.depth) + " cm" : depthNow ? "Dybde " + f0(depthNow.avg) + " cm" : "Dybde ukjent"}</div>
         </div>
         ${(() => {
           const nt = obs.netatmo;
@@ -1118,6 +1139,7 @@ function renderSnow(t0, now, days) {
     stat("Snøfall neste 24 t", s24 ? f1(s24.avg) : "–", "cm", rng(s24, "cm", true)) +
     stat("Snøfall neste 7 døgn", s7 ? f1(s7.avg) : "–", "cm", rng(s7, "cm", true)) +
     stat("Snødybde nå (modell)", depth ? f0(depth.avg) : "–", "cm", rng(depth, "cm")) +
+    stat("Snødybde målt", obs.snow ? f0(obs.snow.depth) : "–", "cm", obs.snow ? snowObsTxt(obs.snow) : obsLoading ? "Henter …" : "Ingen målestasjon i nærheten") +
     stat("Nullgradersgrense", fl ? f0(Math.round(fl.avg / 10) * 10) : "–", "moh.", fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken · " : "") + rng(fl, "m") : "Ingen data");
   const today = new Date().toDateString();
   const any = days.some(d => d.snow && d.snow.avg >= 0.1);
@@ -1245,10 +1267,11 @@ async function load() {
     fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
       e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
   ];
-  obsLoading = true; obs = { now: null, station: null, netatmo: null };
+  obsLoading = true; obs = { now: null, station: null, netatmo: null, snow: null };
   Promise.allSettled([
     fetchNowcast(lat, lon).then(v => { if (my === loadId) obs.now = v; }),
     fetchSmhiStation(lat, lon).then(v => { if (my === loadId) obs.station = v; }),
+    fetchSnowObs(lat, lon).then(v => { if (my === loadId) obs.snow = v; }),
     fetchNetatmo(lat, lon).then(v => { if (my === loadId) obs.netatmo = v; }),
   ]).then(() => { if (my === loadId) { obsLoading = false; if (SOURCES.some(s => status[s.id])) render(); } });
   const first = !SOURCES.some(s => status[s.id]);
@@ -1531,17 +1554,18 @@ async function fetchLog(p) {
 async function loadLog(force) {
   const p = logPlace(); if (!p || logBusy) return;
   const same = logData && Math.abs(logData.lat - p.lat) < 0.005 && Math.abs(logData.lon - p.lon) < 0.005;
-  if (same && !force && Date.now() - logData.at < 3 * 3600e3) return;
+  if (same && !force && logData.obs !== undefined && Date.now() - logData.at < 3 * 3600e3) return;
   logBusy = true; logErr = ""; renderLog();
-  try { logData = await fetchLog(p); store.set(LOGD, logData); }
+  try { logData = await fetchLog(p); logData.obs = await fetchSnowObs(p.lat, p.lon).catch(() => null); store.set(LOGD, logData); }
   catch (e) { logErr = "Fikk ikke hentet værhistorikken (" + e.message + ")."; }
   logBusy = false; renderLog();
 }
-function logChart(days, notes) {
+function logChart(days, notes, meas) {
   const W = 340, Ht = 170, L = 30, R = 36, T = 14, B = 22, n = days.length;
   const tv = days.flatMap(d => [d.tmin, d.tmax]).filter(v => v !== null);
   let lo = Math.floor(Math.min(0, ...tv) / 5) * 5, hi = Math.ceil(Math.max(0, ...tv) / 5) * 5; if (hi - lo < 10) hi = lo + 10;
-  const dmax = Math.max(10, ...days.map(d => d.depth || 0)) * 1.1;
+  const mby = new Map((meas || []).map(m => [m.d, m.cm]));
+  const dmax = Math.max(10, ...days.map(d => Math.max(d.depth || 0, mby.get(d.d) || 0))) * 1.1;
   const x = i => L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), yT = v => T + (hi - v) * (Ht - T - B) / (hi - lo), yD = v => Ht - B - v * (Ht - T - B) / dmax;
   const pts = (k, f) => days.map((d, i) => d[k] === null ? null : `${x(i).toFixed(1)},${f(d[k]).toFixed(1)}`).filter(Boolean);
   let g = `<svg viewBox="0 0 ${W} ${Ht}" class="logsvg" role="img" aria-label="Temperatur og snødybde">`;
@@ -1549,6 +1573,7 @@ function logChart(days, notes) {
   g += `<text x="${W - R + 4}" y="${T + 3}" class="ax snowc">${Math.round(dmax)} cm</text><text x="${W - R + 4}" y="${Ht - B}" class="ax snowc">0</text>`;
   const dp = pts("depth", yD);
   if (dp.length > 1) g += `<polygon points="${dp[0].split(",")[0]},${Ht - B} ${dp.join(" ")} ${dp[dp.length - 1].split(",")[0]},${Ht - B}" fill="var(--snow)" opacity=".22"/><polyline points="${dp.join(" ")}" fill="none" stroke="var(--snow)" stroke-width="1.5"/>`;
+  days.forEach((d, i) => { if (mby.has(d.d)) g += `<circle cx="${x(i).toFixed(1)}" cy="${yD(mby.get(d.d)).toFixed(1)}" r="${n > 60 ? 1.6 : 2.6}" fill="var(--fg)"/>`; });
   const mx = pts("tmax", yT), mn = pts("tmin", yT);
   if (mx.length > 1 && mn.length > 1) g += `<polygon points="${mx.join(" ")} ${mn.slice().reverse().join(" ")}" fill="var(--band)"/>`;
   g += `<polyline points="${mx.join(" ")}" fill="none" stroke="var(--warm)" stroke-width="1.5"/><polyline points="${mn.join(" ")}" fill="none" stroke="var(--cold)" stroke-width="1.5"/>`;
@@ -1563,7 +1588,7 @@ function renderLog() {
   const p = logPlace(), cur = placeSnap();
   const days = logData && p && Math.abs(logData.lat - p.lat) < 0.005 && Math.abs(logData.lon - p.lon) < 0.005 ? logData.days : [];
   const last = days[days.length - 1];
-  if (sum) sum.textContent = !p ? "Velg et sted først" : last ? `${p.name} · snødybde ${last.depth !== null ? f0(last.depth) + " cm" : "–"} · i natt ${f0(last.tmin)}°` : `${p.name} · trykk for å se historikken`;
+  if (sum) sum.textContent = !p ? "Velg et sted først" : last ? `${p.name} · snødybde ${logData.obs ? f0(logData.obs.depth) + " cm målt" : last.depth !== null ? f0(last.depth) + " cm" : "–"} · i natt ${f0(last.tmin)}°` : `${p.name} · trykk for å se historikken`;
   if (!$("logBox").open) return;
   if (!p) { el.innerHTML = `<div class="msg">Appen må vite hvor du er først.</div>`; return; }
   const sel = days.slice(-logCfg.range), from = sel.length ? sel[0].d : "9999";
@@ -1575,9 +1600,10 @@ function renderLog() {
   const by = (k, f) => sel.filter(d => d[k] !== null).reduce((a, d) => !a || f(d[k], a[k]) ? d : a, null);
   const cold = by("tmin", (a, b) => a < b), warm = by("tmax", (a, b) => a > b), snowy = by("snow", (a, b) => a > b);
   const frost = sel.filter(d => d.tmin !== null && d.tmin < 0).length, newSnow = sel.reduce((s, d) => s + (d.snow || 0), 0);
-  const ch = logChart(sel, notes);
+  const meas = logData && logData.obs ? logData.obs.series : [], mby = new Map(meas.map(m => [m.d, m.cm]));
+  const ch = logChart(sel, notes, meas);
   const stat = (l, v, s) => `<div><span class="lbl">${l}</span><b>${v}</b>${s ? `<span class="range">${s}</span>` : ""}</div>`;
-  h += `<div class="legend"><span><i style="background:var(--warm)"></i>Høyeste</span><span><i style="background:var(--cold)"></i>Laveste</span><span><i style="background:var(--snow)"></i>Snødybde</span>${notes.length ? `<span><i style="background:var(--note)"></i>Notat</span>` : ""}</div>
+  h += `<div class="legend"><span><i style="background:var(--warm)"></i>Høyeste</span><span><i style="background:var(--cold)"></i>Laveste</span><span><i style="background:var(--snow)"></i>Snødybde (modell)</span>${meas.length ? `<span><i style="background:var(--fg);border-radius:50%;width:8px"></i>Målt</span>` : ""}${notes.length ? `<span><i style="background:var(--note)"></i>Notat</span>` : ""}</div>
     <div class="chart-wrap logwrap">${ch.svg}<div class="tip" id="logTip" hidden></div></div>
     <div class="sgrid">
       ${stat("Kaldeste natt", cold ? `<span class="cold">${f1(cold.tmin)}°</span>` : "–", cold ? dayLbl(cold.d) : "")}
@@ -1586,16 +1612,17 @@ function renderLog() {
       ${stat("Frostdøgn", `${frost} av ${sel.length}`, "under 0° om natta")}
       ${stat("Nysnø totalt", f0(newSnow) + " cm", `siste ${sel.length} dager`)}
       ${stat("Snødybde nå", last.depth !== null ? f0(last.depth) + " cm" : "–", "fra modellen")}
+      ${logData.obs ? stat("Snødybde målt", f0(logData.obs.depth) + " cm", snowObsTxt(logData.obs)) : ""}
     </div>
     <h3>Notater</h3>
     <form class="lognew" id="logForm"><input type="date" id="logDate" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}" aria-label="Dato">
       <input type="text" id="logText" maxlength="140" placeholder="F.eks. brøytet, 40 cm snø" aria-label="Notat"><button type="submit" class="btn-link">Lagre</button></form>
     ${notes.length ? `<div class="lognotes">${notes.map(n => `<div><span class="muted">${dayLbl(n.d, { day: "numeric", month: "short", year: n.d.slice(0, 4) !== String(new Date().getFullYear()) ? "numeric" : undefined })}</span><span>${esc(n.t)}</span><button type="button" class="lx" data-del="${esc(n.id)}" aria-label="Slett notat">✕</button></div>`).join("")}</div>` : `<div class="muted small">Ingen notater i perioden.</div>`}
-    <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken. Notatene lagres bare på denne telefonen.${logBusy ? " Oppdaterer …" : ""}</p>`;
+    <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken${meas.length ? "; svarte prikker er målt snødybde på nærmeste SMHI-stasjon" : ""}. Notatene lagres bare på denne telefonen.${logBusy ? " Oppdaterer …" : ""}</p>`;
   el.innerHTML = h;
-  bindLog(sel, notes, ch);
+  bindLog(sel, notes, ch, mby);
 }
-function bindLog(sel, notes, ch) {
+function bindLog(sel, notes, ch, mby) {
   const mv = $("logMove"); if (mv) mv.onclick = () => { logCfg.place = placeSnap(); store.set(LOGK, logCfg); renderLog(); loadLog(true); };
   document.querySelectorAll("#logIn .seg button").forEach(b => b.onclick = () => { logCfg.range = +b.dataset.r; store.set(LOGK, logCfg); renderLog(); });
   const f = $("logForm");
@@ -1610,7 +1637,7 @@ function bindLog(sel, notes, ch) {
     const d = sel[i], nt = notes.filter(n => n.d === d.d);
     cl.setAttribute("x1", ch.x(i)); cl.setAttribute("x2", ch.x(i)); cl.setAttribute("opacity", ".4");
     tip.hidden = false;
-    tip.innerHTML = `<b>${cap(dayLbl(d.d, { weekday: "short", day: "numeric", month: "short" }))}</b> · ${f0(d.tmin)}° / ${f0(d.tmax)}°${d.snow >= 0.1 ? ` · ${f1(d.snow)} cm nysnø` : ""}${d.depth !== null ? ` · ${f0(d.depth)} cm dybde` : ""}${nt.map(n => `<br>📝 ${esc(n.t)}`).join("")}`;
+    tip.innerHTML = `<b>${cap(dayLbl(d.d, { weekday: "short", day: "numeric", month: "short" }))}</b> · ${f0(d.tmin)}° / ${f0(d.tmax)}°${d.snow >= 0.1 ? ` · ${f1(d.snow)} cm nysnø` : ""}${d.depth !== null ? ` · ${f0(d.depth)} cm dybde (modell)` : ""}${mby.has(d.d) ? ` · ${f0(mby.get(d.d))} cm målt` : ""}${nt.map(n => `<br>📝 ${esc(n.t)}`).join("")}`;
     const px = ch.x(i) * r.width / ch.W;
     tip.style.left = Math.min(Math.max(0, px - tip.offsetWidth / 2), r.width - tip.offsetWidth) + "px";
   };
