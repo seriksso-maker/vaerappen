@@ -193,6 +193,22 @@ svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
 svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: .78rem; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
 
+/* Værkart */
+.wxmap { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.wxmap[hidden] { display: none; }
+.wxbar { padding: max(10px, env(safe-area-inset-top)) 12px 8px; display: grid; gap: 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.wxhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.wxhead b { font-family: var(--display); font-size: 1.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wxclose { flex: none; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font: inherit; font-size: 1.1rem; cursor: pointer; }
+.wxlayers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.wxlayers::-webkit-scrollbar { display: none; }
+.wxlayers button { flex: none; font: inherit; font-size: .9rem; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; white-space: nowrap; }
+.wxlayers button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.wxmap iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
+.wxfoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); font-size: .75rem; color: var(--muted); background: var(--surface); border-top: 1px solid var(--line); }
+.wxfoot a { color: var(--accent); font-weight: 600; }
+body.noscroll { overflow: hidden; }
+
 /* Værlogg */
 :root { --note: #d9822b; }
 .login { display: grid; gap: 12px; }
@@ -417,15 +433,24 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus).</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com.</div>
     <div>Snittet er et gjennomsnitt av kildene for samme time. De første to døgnene teller Yr, FMI HARMONIE, SMHI og FMI mer, fordi de er laget for Norden og ser terrenget best. Yr får høyden til akkurat ditt punkt. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
   </footer>
 </main>
+<div class="wxmap" id="wxMap" hidden role="dialog" aria-modal="true" aria-labelledby="wxTitle">
+  <div class="wxbar">
+    <div class="wxhead"><b id="wxTitle">Værkart</b><button type="button" class="wxclose" id="wxClose" aria-label="Lukk kartet">✕</button></div>
+    <div class="wxlayers" id="wxLayers" role="tablist"></div>
+  </div>
+  <iframe id="wxFrame" title="Værkart" allowfullscreen></iframe>
+  <div class="wxfoot"><span>Kart og varsel fra Windy.com (ECMWF). Trykk ▶ nederst for å se været framover.</span>
+    <a id="wxGmaps" target="_blank" rel="noopener">Åpne i Google Maps</a></div>
+</div>
 
 <script>
 "use strict";
-const BUILD = 49; // øk ved hver publisering, og i version.json
+const BUILD = 50; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -904,9 +929,9 @@ function toAndroid(temp, snow) {
 function renderPlace() {
   if (!place) return;
   toAndroid();
-  // Trykk på stedsnavnet åpner punktet i kart (Google Maps-appen på Android).
-  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
-  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="${mapUrl}" target="_blank" rel="noopener" title="Vis i kart">${esc(place.name)}</a>`;
+  // Trykk på stedsnavnet åpner et værkart for stedet.
+  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="#kart" title="Vis værkart">${esc(place.name)}</a>`;
+  $("placeName").querySelector("a").onclick = e => { e.preventDefault(); openWxMap(); };
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
@@ -1438,6 +1463,43 @@ document.addEventListener("visibilitychange", () => {
     catch { $("copyLink").textContent = url; }
   });
 })();
+
+/* ---------- Værkart (Windy) ---------- */
+const WX_LAYERS = [["rain", "Nedbør"], ["temp", "Temperatur"], ["wind", "Vind"], ["snowAccu", "Nysnø"], ["snowcover", "Snødybde"], ["clouds", "Skyer"]];
+let wxLayer = "rain";
+function wxSrc() {
+  const p = place, la = p.lat.toFixed(4), lo = p.lon.toFixed(4);
+  return `https://embed.windy.com/embed2.html?lat=${la}&lon=${lo}&detailLat=${la}&detailLon=${lo}&zoom=8&level=surface&overlay=${wxLayer}` +
+    `&product=ecmwf&menu=&message=true&marker=true&calendar=now&pressure=&type=map&location=coordinates&detail=&metricWind=m%2Fs&metricTemp=%C2%B0C&radarRange=-1`;
+}
+function renderWxLayers() {
+  $("wxLayers").innerHTML = WX_LAYERS.map(([k, t]) => `<button type="button" role="tab" aria-selected="${k === wxLayer}" data-k="${k}">${t}</button>`).join("");
+  $("wxLayers").querySelectorAll("button").forEach(b => b.onclick = () => { wxLayer = b.dataset.k; renderWxLayers(); setWxFrame(wxSrc()); });
+  const on = $("wxLayers").querySelector('[aria-selected="true"]'); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+/* Ny iframe hver gang, så bytte av kartlag ikke legger seg i tilbake-historikken. */
+function setWxFrame(src) {
+  const old = $("wxFrame"), f = document.createElement("iframe");
+  f.id = "wxFrame"; f.title = "Værkart"; f.allowFullscreen = true; if (src) f.src = src;
+  old.replaceWith(f);
+}
+function openWxMap() {
+  if (!place) return;
+  $("wxTitle").textContent = "Værkart · " + place.name;
+  $("wxGmaps").href = `https://www.google.com/maps/search/?api=1&query=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
+  renderWxLayers(); setWxFrame(wxSrc());
+  $("wxMap").hidden = false; document.body.classList.add("noscroll");
+  try { history.pushState({ wx: 1 }, "", "#kart"); } catch {}
+}
+function closeWxMap(fromPop) {
+  if ($("wxMap").hidden) return;
+  $("wxMap").hidden = true; document.body.classList.remove("noscroll"); setWxFrame("");
+  if (!fromPop && location.hash === "#kart") try { history.back(); } catch {}
+}
+$("wxClose").onclick = () => closeWxMap(false);
+window.addEventListener("popstate", () => closeWxMap(true));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeWxMap(false); });
+if (location.hash === "#kart") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
 const PFX = "snitt.";
 /* ---------- Værlogg: været på ett fast sted (f.eks. hytta) dag for dag, bakover i tid ----------
