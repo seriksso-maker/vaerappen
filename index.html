@@ -192,6 +192,30 @@ svg.chart { width: 100%; height: auto; display: block; touch-action: pan-y; }
 svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: .78rem; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
 
+/* Værlogg */
+:root { --note: #d9822b; }
+.login { display: grid; gap: 12px; }
+.login .sgrid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px 12px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
+.login .sgrid > div { display: grid; min-width: 0; }
+.login .sgrid b { font-family: var(--display); font-size: 1.1rem; }
+.login h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 500; margin: 0; }
+.logtop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.btn-link.sm { padding: 5px 10px; font-size: .85rem; }
+.seg { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); background: var(--bg); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button { font: inherit; font-size: .9rem; border: 0; border-radius: 8px; padding: 7px 4px; background: transparent; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.seg button[aria-selected="true"] { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+svg.logsvg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+svg.logsvg .ax { fill: var(--muted); font: 10px var(--body); }
+svg.logsvg .snowc { fill: var(--snow); }
+.logwrap .tip { white-space: normal; max-width: 86%; }
+.lognew { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.lognew input { font: inherit; font-size: 1rem; min-width: 0; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.lognew #logText { grid-column: 1 / -1; grid-row: 2; }
+.lognew button { grid-column: 2; grid-row: 1; }
+.lognotes { display: grid; font-size: 1rem; }
+.lognotes > div { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.lognotes .lx { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 2px 6px; }
+
 /* Dager */
 .days { display: grid; }
 .day { display: grid; grid-template-columns: 1fr auto auto 84px; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
@@ -199,7 +223,8 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .day .d { font-weight: 600; }
 .day .p { color: var(--rain); font-size: .85rem; text-align: right; min-width: 52px; }
 /* Snø */
-.snow-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.snow-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px 12px; }
+.snow-grid > div, .login .sgrid > div { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
 .snow-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .snow-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .sday { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
@@ -227,7 +252,7 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .ptype.sleet { color: var(--rain); border-color: var(--rain); }
 .hour .p.s { color: var(--snow); font-weight: 600; }
 .note { font-size: .75rem; color: var(--muted); margin: 0; }
-@media (min-width: 640px) { .snow-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 640px) { .snow-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
 .day .w { color: var(--muted); font-size: .85rem; text-align: right; min-width: 52px; white-space: nowrap; }
 .day .t { font-family: var(--display); font-weight: 700; text-align: right; }
 
@@ -359,6 +384,14 @@ footer a { color: var(--accent); }
     <div class="days" id="days"></div>
   </section>
 
+  <details class="card srcbox" id="logBox">
+    <summary>
+      <span><h2>Værlogg</h2><span class="muted small" id="logSum"></span></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
+    <div class="login" id="logIn"></div>
+  </details>
+
   <details class="card srcbox" id="srcBox">
     <summary>
       <span><h2>Leverandører</h2><span class="muted small" id="srcSummary">8 kilder i snittet</span></span>
@@ -383,7 +416,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus).</div>
     <div>Snittet er et gjennomsnitt av kildene for samme time. De første to døgnene teller Yr, FMI HARMONIE, SMHI og FMI mer, fordi de er laget for Norden og ser terrenget best. Yr får høyden til akkurat ditt punkt. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
   </footer>
@@ -391,7 +424,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 47; // øk ved hver publisering, og i version.json
+const BUILD = 48; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -878,6 +911,7 @@ function renderPlace() {
   elevation(place.lat, place.lon).then(h => { if (h !== null && place === p0 && !sub.textContent.includes("moh.")) sub.textContent += (sub.textContent ? " · " : "") + h + " moh."; });
   $("geoBtn").classList.toggle("on", !!place.gps);
   renderAlerts();
+  if (typeof renderLog === "function" && $("logBox")) try { renderLog(); } catch {}
 }
 
 let nowMoreOpen = false, openMini = null;
@@ -1401,6 +1435,130 @@ document.addEventListener("visibilitychange", () => {
     catch { $("copyLink").textContent = url; }
   });
 })();
+
+const PFX = "snitt.";
+/* ---------- Værlogg: været på ett fast sted (f.eks. hytta) dag for dag, bakover i tid ----------
+   Hentes fra Open-Meteo sitt værarkiv (ERA5) og de siste dagenes modelldata, så loggen er komplett
+   selv om appen ikke har vært åpen. Notatene lagres bare på denne telefonen. */
+const LOGK = PFX + "log", LOGN = PFX + "logNotes", LOGD = PFX + "logData";
+let logCfg = store.get(LOGK, { place: null, range: 30, open: false });
+let logNotes = store.get(LOGN, []);
+let logData = store.get(LOGD, null), logBusy = false, logErr = "";
+const isoDay = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+const dayLbl = (s, o) => new Date(s + "T12:00").toLocaleDateString("nb-NO", o || { day: "numeric", month: "short" });
+const logPlace = () => logCfg.place || placeSnap();
+async function fetchLog(p) {
+  const today = new Date(), back = n => isoDay(today.getTime() - n * 864e5);
+  const ll = `latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`;
+  const [ar, fc] = await Promise.all([
+    getJSON(`https://archive-api.open-meteo.com/v1/archive?${ll}&start_date=${back(370)}&end_date=${back(3)}&daily=temperature_2m_min,temperature_2m_max,snowfall_sum,snow_depth_max&timezone=auto`).catch(() => null),
+    getJSON(`https://api.open-meteo.com/v1/forecast?${ll}&past_days=14&forecast_days=1&daily=temperature_2m_min,temperature_2m_max,snowfall_sum&hourly=snow_depth&timezone=auto`),
+  ]);
+  const days = new Map();
+  if (ar && ar.daily) ar.daily.time.forEach((d, i) => days.set(d, { d, tmin: num(ar.daily.temperature_2m_min[i]), tmax: num(ar.daily.temperature_2m_max[i]),
+    snow: num(ar.daily.snowfall_sum[i]), depth: num(ar.daily.snow_depth_max[i]) === null ? null : ar.daily.snow_depth_max[i] * 100 }));
+  const dep = {};
+  fc.hourly.time.forEach((t, i) => { const v = num(fc.hourly.snow_depth[i]); if (v !== null) { const d = t.slice(0, 10); dep[d] = Math.max(dep[d] || 0, v * 100); } });
+  fc.daily.time.forEach((d, i) => { if (d > isoDay(today)) return;
+    days.set(d, { d, tmin: num(fc.daily.temperature_2m_min[i]), tmax: num(fc.daily.temperature_2m_max[i]), snow: num(fc.daily.snowfall_sum[i]), depth: dep[d] !== undefined ? dep[d] : null }); });
+  return { lat: p.lat, lon: p.lon, at: Date.now(), days: [...days.values()].filter(x => x.tmin !== null || x.tmax !== null).sort((a, b) => a.d < b.d ? -1 : 1) };
+}
+async function loadLog(force) {
+  const p = logPlace(); if (!p || logBusy) return;
+  const same = logData && Math.abs(logData.lat - p.lat) < 0.005 && Math.abs(logData.lon - p.lon) < 0.005;
+  if (same && !force && Date.now() - logData.at < 3 * 3600e3) return;
+  logBusy = true; logErr = ""; renderLog();
+  try { logData = await fetchLog(p); store.set(LOGD, logData); }
+  catch (e) { logErr = "Fikk ikke hentet værhistorikken (" + e.message + ")."; }
+  logBusy = false; renderLog();
+}
+function logChart(days, notes) {
+  const W = 340, Ht = 170, L = 30, R = 36, T = 14, B = 22, n = days.length;
+  const tv = days.flatMap(d => [d.tmin, d.tmax]).filter(v => v !== null);
+  let lo = Math.floor(Math.min(0, ...tv) / 5) * 5, hi = Math.ceil(Math.max(0, ...tv) / 5) * 5; if (hi - lo < 10) hi = lo + 10;
+  const dmax = Math.max(10, ...days.map(d => d.depth || 0)) * 1.1;
+  const x = i => L + (n < 2 ? 0 : i * (W - L - R) / (n - 1)), yT = v => T + (hi - v) * (Ht - T - B) / (hi - lo), yD = v => Ht - B - v * (Ht - T - B) / dmax;
+  const pts = (k, f) => days.map((d, i) => d[k] === null ? null : `${x(i).toFixed(1)},${f(d[k]).toFixed(1)}`).filter(Boolean);
+  let g = `<svg viewBox="0 0 ${W} ${Ht}" class="logsvg" role="img" aria-label="Temperatur og snødybde">`;
+  for (let v = lo; v <= hi; v += (hi - lo > 30 ? 10 : 5)) g += `<line x1="${L}" x2="${W - R}" y1="${yT(v)}" y2="${yT(v)}" stroke="var(--line)" ${v === 0 ? 'stroke-width="1.5"' : 'stroke-dasharray="2 3"'}/><text x="${L - 4}" y="${yT(v) + 3}" text-anchor="end" class="ax">${v}°</text>`;
+  g += `<text x="${W - R + 4}" y="${T + 3}" class="ax snowc">${Math.round(dmax)} cm</text><text x="${W - R + 4}" y="${Ht - B}" class="ax snowc">0</text>`;
+  const dp = pts("depth", yD);
+  if (dp.length > 1) g += `<polygon points="${dp[0].split(",")[0]},${Ht - B} ${dp.join(" ")} ${dp[dp.length - 1].split(",")[0]},${Ht - B}" fill="var(--snow)" opacity=".22"/><polyline points="${dp.join(" ")}" fill="none" stroke="var(--snow)" stroke-width="1.5"/>`;
+  const mx = pts("tmax", yT), mn = pts("tmin", yT);
+  if (mx.length > 1 && mn.length > 1) g += `<polygon points="${mx.join(" ")} ${mn.slice().reverse().join(" ")}" fill="var(--band)"/>`;
+  g += `<polyline points="${mx.join(" ")}" fill="none" stroke="var(--warm)" stroke-width="1.5"/><polyline points="${mn.join(" ")}" fill="none" stroke="var(--cold)" stroke-width="1.5"/>`;
+  const step = Math.max(1, Math.round(n / 5));
+  days.forEach((d, i) => { if (i % step === 0 || i === n - 1 && (n - 1) % step > step / 2) g += `<text x="${x(i)}" y="${Ht - 6}" text-anchor="middle" class="ax">${dayLbl(d.d, n > 60 ? { month: "short" } : undefined)}</text>`; });
+  notes.forEach(nt => { const i = days.findIndex(d => d.d === nt.d); if (i >= 0) g += `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${Ht - B}" stroke="var(--note)" stroke-dasharray="3 2"/><circle cx="${x(i)}" cy="${T - 4}" r="4" fill="var(--note)"/>`; });
+  g += `<line id="logCur" x1="0" x2="0" y1="${T}" y2="${Ht - B}" stroke="var(--fg)" opacity="0"/></svg>`;
+  return { svg: g, x, W, n };
+}
+function renderLog() {
+  const el = $("logIn"), sum = $("logSum"); if (!el) return;
+  const p = logPlace(), cur = placeSnap();
+  const days = logData && p && Math.abs(logData.lat - p.lat) < 0.005 && Math.abs(logData.lon - p.lon) < 0.005 ? logData.days : [];
+  const last = days[days.length - 1];
+  if (sum) sum.textContent = !p ? "Velg et sted først" : last ? `${p.name} · snødybde ${last.depth !== null ? f0(last.depth) + " cm" : "–"} · i natt ${f0(last.tmin)}°` : `${p.name} · trykk for å se historikken`;
+  if (!$("logBox").open) return;
+  if (!p) { el.innerHTML = `<div class="msg">Appen må vite hvor du er først.</div>`; return; }
+  const sel = days.slice(-logCfg.range), from = sel.length ? sel[0].d : "9999";
+  const notes = logNotes.filter(n => n.d >= from).sort((a, b) => a.d < b.d ? 1 : -1);
+  const other = cur && (Math.abs(cur.lat - p.lat) > 0.01 || Math.abs(cur.lon - p.lon) > 0.01);
+  let h = `<div class="logtop"><span>Logg for <b>${esc(p.name)}</b></span>${other ? `<button type="button" class="btn-link ghost sm" id="logMove">Bruk ${esc(cur.name)}</button>` : ""}</div>
+    <div class="seg" role="tablist">${[[7, "Uke"], [30, "Måned"], [365, "År"]].map(([v, t]) => `<button type="button" role="tab" aria-selected="${logCfg.range === v}" data-r="${v}">${t}</button>`).join("")}</div>`;
+  if (!sel.length) { el.innerHTML = h + `<div class="msg">${logBusy ? "Henter værhistorikken …" : logErr || "Ingen data ennå."}</div>`; bindLog(); return; }
+  const by = (k, f) => sel.filter(d => d[k] !== null).reduce((a, d) => !a || f(d[k], a[k]) ? d : a, null);
+  const cold = by("tmin", (a, b) => a < b), warm = by("tmax", (a, b) => a > b), snowy = by("snow", (a, b) => a > b);
+  const frost = sel.filter(d => d.tmin !== null && d.tmin < 0).length, newSnow = sel.reduce((s, d) => s + (d.snow || 0), 0);
+  const ch = logChart(sel, notes);
+  const stat = (l, v, s) => `<div><span class="lbl">${l}</span><b>${v}</b>${s ? `<span class="range">${s}</span>` : ""}</div>`;
+  h += `<div class="legend"><span><i style="background:var(--warm)"></i>Høyeste</span><span><i style="background:var(--cold)"></i>Laveste</span><span><i style="background:var(--snow)"></i>Snødybde</span>${notes.length ? `<span><i style="background:var(--note)"></i>Notat</span>` : ""}</div>
+    <div class="chart-wrap logwrap">${ch.svg}<div class="tip" id="logTip" hidden></div></div>
+    <div class="sgrid">
+      ${stat("Kaldeste natt", cold ? `<span class="cold">${f1(cold.tmin)}°</span>` : "–", cold ? dayLbl(cold.d) : "")}
+      ${stat("Varmeste dag", warm ? `<span class="${tclass(warm.tmax)}">${f1(warm.tmax)}°</span>` : "–", warm ? dayLbl(warm.d) : "")}
+      ${stat("Mest snø på ett døgn", snowy && snowy.snow >= 0.1 ? f1(snowy.snow) + " cm" : "0 cm", snowy && snowy.snow >= 0.1 ? dayLbl(snowy.d) : "")}
+      ${stat("Frostdøgn", `${frost} av ${sel.length}`, "under 0° om natta")}
+      ${stat("Nysnø totalt", f0(newSnow) + " cm", `siste ${sel.length} dager`)}
+      ${stat("Snødybde nå", last.depth !== null ? f0(last.depth) + " cm" : "–", "fra modellen")}
+    </div>
+    <h3>Notater</h3>
+    <form class="lognew" id="logForm"><input type="date" id="logDate" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}" aria-label="Dato">
+      <input type="text" id="logText" maxlength="140" placeholder="F.eks. brøytet, 40 cm snø" aria-label="Notat"><button type="submit" class="btn-link">Lagre</button></form>
+    ${notes.length ? `<div class="lognotes">${notes.map(n => `<div><span class="muted">${dayLbl(n.d, { day: "numeric", month: "short", year: n.d.slice(0, 4) !== String(new Date().getFullYear()) ? "numeric" : undefined })}</span><span>${esc(n.t)}</span><button type="button" class="lx" data-del="${esc(n.id)}" aria-label="Slett notat">✕</button></div>`).join("")}</div>` : `<div class="muted small">Ingen notater i perioden.</div>`}
+    <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken. Notatene lagres bare på denne telefonen.${logBusy ? " Oppdaterer …" : ""}</p>`;
+  el.innerHTML = h;
+  bindLog(sel, notes, ch);
+}
+function bindLog(sel, notes, ch) {
+  const mv = $("logMove"); if (mv) mv.onclick = () => { logCfg.place = placeSnap(); store.set(LOGK, logCfg); renderLog(); loadLog(true); };
+  document.querySelectorAll("#logIn .seg button").forEach(b => b.onclick = () => { logCfg.range = +b.dataset.r; store.set(LOGK, logCfg); renderLog(); });
+  const f = $("logForm");
+  if (f) f.onsubmit = e => { e.preventDefault(); const t = $("logText").value.trim(), d = $("logDate").value; if (!t || !d) return;
+    logNotes.push({ id: Date.now().toString(36), d, t }); store.set(LOGN, logNotes); renderLog(); };
+  document.querySelectorAll("#logIn [data-del]").forEach(b => b.onclick = () => { logNotes = logNotes.filter(n => n.id !== b.dataset.del); store.set(LOGN, logNotes); renderLog(); });
+  const svg = document.querySelector("#logIn .logsvg"), tip = $("logTip"), cl = $("logCur");
+  if (!svg || !sel) return;
+  const show = ev => {
+    const r = svg.getBoundingClientRect(), vx = (ev.clientX - r.left) * ch.W / r.width;
+    let i = 0, best = 1e9; for (let k = 0; k < ch.n; k++) { const dd = Math.abs(ch.x(k) - vx); if (dd < best) { best = dd; i = k; } }
+    const d = sel[i], nt = notes.filter(n => n.d === d.d);
+    cl.setAttribute("x1", ch.x(i)); cl.setAttribute("x2", ch.x(i)); cl.setAttribute("opacity", ".4");
+    tip.hidden = false;
+    tip.innerHTML = `<b>${cap(dayLbl(d.d, { weekday: "short", day: "numeric", month: "short" }))}</b> · ${f0(d.tmin)}° / ${f0(d.tmax)}°${d.snow >= 0.1 ? ` · ${f1(d.snow)} cm nysnø` : ""}${d.depth !== null ? ` · ${f0(d.depth)} cm dybde` : ""}${nt.map(n => `<br>📝 ${esc(n.t)}`).join("")}`;
+    const px = ch.x(i) * r.width / ch.W;
+    tip.style.left = Math.min(Math.max(0, px - tip.offsetWidth / 2), r.width - tip.offsetWidth) + "px";
+  };
+  svg.addEventListener("pointerdown", show); svg.addEventListener("pointermove", show);
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; cl.setAttribute("opacity", "0"); });
+}
+$("logBox").open = !!logCfg.open;
+$("logBox").addEventListener("toggle", () => {
+  logCfg.open = $("logBox").open;
+  if (logCfg.open && !logCfg.place && placeSnap()) logCfg.place = placeSnap();
+  store.set(LOGK, logCfg); renderLog(); if (logCfg.open) loadLog();
+});
+renderLog(); if (logCfg.open) loadLog();
 
 /* ---------- Oppstart: vis sist brukte sted straks, og finn posisjonen ---------- */
 if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
