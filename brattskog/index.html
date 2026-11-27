@@ -379,7 +379,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a> og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo.</div>
     <div>Snittet er et gjennomsnitt av kildene for samme time. De første to døgnene teller Yr, FMI HARMONIE, SMHI og FMI mer, fordi de er laget for Norden og ser terrenget best. Yr får høyden til akkurat ditt punkt. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
   </footer>
@@ -387,7 +387,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 45; // øk ved hver publisering, og i version.json
+const BUILD = 46; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -598,17 +598,30 @@ async function kartverketName(lat, lon) {
     return near ? near.stedsnavn[0].skrivemåte : null;
   } catch { return null; }
 }
+/* Utenfor Norge (og som reserve): nærmeste landsby eller grend fra OpenStreetMap. */
+async function osmName(lat, lon) {
+  try {
+    const j = await getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&zoom=14&addressdetails=1&accept-language=nb,sv,en`);
+    const a = j.address || {};
+    const name = a.village || a.hamlet || a.town || a.suburb || a.neighbourhood || a.locality || a.isolated_dwelling || a.city;
+    return name ? { name, area: a.municipality || a.city || a.town || "", region: a.county || a.state || "" } : null;
+  } catch { return null; }
+}
+const noKommune = s => s ? s.replace(/\s+kommun(e)?$/i, "") : s;
 async function placeName(lat, lon) {
-  const [kv, j] = await Promise.all([
+  const [kv, osm, j] = await Promise.all([
     kartverketName(lat, lon),
+    osmName(lat, lon),
     getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=nb`).catch(() => null),
   ]);
-  const big = j ? (j.locality || j.city || j.principalSubdivision) : null;
-  const name = kv || big;
+  const big = j ? noKommune(j.locality || j.city || j.principalSubdivision) : null;
+  const name = kv || (osm && osm.name) || big;
   if (!name) return null;
-  const detail = [big && big !== name ? big : null, j && j.city && j.city !== name && j.city !== big ? j.city : null,
-    j && j.principalSubdivision && j.principalSubdivision !== name ? j.principalSubdivision : null].filter(Boolean).join(", ");
-  return { name, detail };
+  const parts = [];
+  [big || (osm && noKommune(osm.area)), j && j.city && !big ? noKommune(j.city) : null, (j && j.principalSubdivision) || (osm && osm.region)].forEach(p => {
+    if (p && p !== name && !parts.includes(p)) parts.push(p);
+  });
+  return { name, detail: parts.slice(0, 2).join(", ") };
 }
 
 /* ---------- Tilstand ---------- */
