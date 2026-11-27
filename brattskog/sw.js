@@ -1,6 +1,6 @@
 // Holder selve appen i hurtigbuffer så den starter raskt og uten nett.
 // Værdata hentes alltid fra nettet og lagres ikke her.
-const CACHE = "brattskog-v33";
+const CACHE = "brattskog-v34";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "splash.jpg"];
 
 self.addEventListener("install", e => {
