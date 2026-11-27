@@ -27,8 +27,17 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
+      - name: Hent signeringsnøkkel fra secrets
+        run: |
+          echo "${{ secrets.VAER_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/vaer.jks"
+          echo "VAER_KEYSTORE_FILE=$RUNNER_TEMP/vaer.jks" >> "$GITHUB_ENV"
+
       - name: Bygg APK-ene
         working-directory: android
+        env:
+          VAER_STORE_PASSWORD: ${{ secrets.VAER_STORE_PASSWORD }}
+          VAER_KEY_ALIAS: ${{ secrets.VAER_KEY_ALIAS }}
+          VAER_KEY_PASSWORD: ${{ secrets.VAER_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
 
       - name: Gi filene lesbare navn

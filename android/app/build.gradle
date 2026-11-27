@@ -18,17 +18,22 @@ android {
 
     buildFeatures { buildConfig true }
 
+    // Signeringsnøkkelen ligger IKKE i repoet. Bygget leser den fra miljøvariabler
+    // (GitHub Secrets i Actions, eller satt lokalt):
+    //   VAER_KEYSTORE_FILE (sti), VAER_STORE_PASSWORD, VAER_KEY_ALIAS, VAER_KEY_PASSWORD
+    def vaerStorePassword = System.getenv("VAER_STORE_PASSWORD")
     signingConfigs {
-        // Fast nøkkel i repoet, slik at nye versjoner kan installeres over de gamle.
         vaer {
-            storeFile file("../signing/vaer.jks")
-            storePassword "FJERNET"
-            keyAlias "vaer"
-            keyPassword "FJERNET"
-            // Alle signaturtyper, for å være kompatibel med flest mulig installasjonsprogrammer
-            enableV1Signing true
-            enableV2Signing true
-            enableV3Signing true
+            if (vaerStorePassword) {
+                storeFile file(System.getenv("VAER_KEYSTORE_FILE") ?: "vaer.jks")
+                storePassword vaerStorePassword
+                keyAlias System.getenv("VAER_KEY_ALIAS") ?: "vaer"
+                keyPassword System.getenv("VAER_KEY_PASSWORD") ?: vaerStorePassword
+                // Alle signaturtyper, for å være kompatibel med flest mulig installasjonsprogrammer
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
         }
     }
 
@@ -60,10 +65,10 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.vaer
+            if (vaerStorePassword) signingConfig signingConfigs.vaer
         }
         debug {
-            signingConfig signingConfigs.vaer
+            if (vaerStorePassword) signingConfig signingConfigs.vaer
         }
     }
 
