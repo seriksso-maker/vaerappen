@@ -13,7 +13,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode buildNo
-        versionName "1.0 (bygg " + buildNo + ")"
+        versionName "2.0 (bygg " + buildNo + ")"
     }
 
     buildFeatures { buildConfig true }
