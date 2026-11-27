@@ -252,6 +252,11 @@ svg.logsvg .snowc { fill: var(--snow); }
 .sday[open] .chev { transform: rotate(180deg); }
 .sday[open] > summary .d { font-weight: 600; }
 .sday.far > summary { opacity: .78; }
+.smore > summary { display: grid; grid-template-columns: 1fr auto 16px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; list-style: none; color: var(--accent); font-weight: 600; -webkit-tap-highlight-color: transparent; }
+.smore > summary::-webkit-details-marker { display: none; }
+.smore > summary .c { color: var(--muted); font-weight: 600; text-align: right; }
+.smore > summary .chev { width: 16px; height: 16px; transition: transform .2s; }
+.smore[open] > summary .chev { transform: rotate(180deg); }
 .slate { font-size: .78rem; color: var(--muted); padding: 12px 0 4px; border-top: 1px solid var(--line); }
 .sdet { display: grid; gap: 12px; padding: 2px 0 14px; }
 .sdet .sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
@@ -452,7 +457,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 55; // øk ved hver publisering, og i version.json
+const BUILD = 56; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1147,8 +1152,7 @@ function renderSnow(t0, now, days) {
   const any = days.some(d => d.snow && d.snow.avg >= 0.1);
   const CHEV = `<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
   const late = days.findIndex((d, i) => i >= 7);
-  $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
-    days.map((d, i) => {
+  const rowsHtml = days.map((d, i) => {
       const [cls, txt] = ptype(d.precip, d.snow);
       const cm = d.snow ? d.snow.avg : 0, key = d.date.toDateString();
       const lbl = key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", i >= 6 ? { weekday: "long", day: "numeric", month: "short" } : { weekday: "long" }));
@@ -1157,10 +1161,18 @@ function renderSnow(t0, now, days) {
         <span class="ptype ${cls}">${txt}</span>
         <div class="c ${cm < 0.1 ? "zero" : ""}">${cm < 0.1 ? "0 cm" : f1(cm) + " cm"}</div>${CHEV}</summary>
         <div class="sdet">${snowDetail(d, t0)}</div></details>`;
-    }).join("");
+    });
+  const more = rowsHtml.slice(6), moreCm = days.slice(6).reduce((a, d) => a + (d.snow ? d.snow.avg : 0), 0);
+  $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
+    rowsHtml.slice(0, 6).join("") +
+    (more.length ? `<details class="smore" id="snowMore"${snowMoreOpen ? " open" : ""}><summary><span>${snowMoreOpen ? "Skjul" : "Vis"} ${more.length} dager til</span>
+      <span class="c">${moreCm >= 0.1 ? f1(moreCm) + " cm" : "0 cm"}</span>${CHEV}</summary>${more.join("")}</details>` : "");
+  const sm = $("snowMore");
+  if (sm) sm.addEventListener("toggle", () => { snowMoreOpen = sm.open; sm.querySelector("summary span").textContent = (sm.open ? "Skjul " : "Vis ") + more.length + " dager til"; });
   $("snowDays").querySelectorAll("details.sday").forEach(el => el.addEventListener("toggle", () => { el.open ? snowOpen.add(el.dataset.day) : snowOpen.delete(el.dataset.day); }));
 }
 const snowOpen = new Set();
+let snowMoreOpen = false;
 
 /* Mer info for én dag i snøkortet: tall, snø per 3 timer og hva hver kilde venter. */
 function snowDetail(d, t0) {
