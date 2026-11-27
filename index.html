@@ -251,6 +251,8 @@ svg.logsvg .snowc { fill: var(--snow); }
 .sday .chev { width: 16px; height: 16px; color: var(--muted); transition: transform .2s; }
 .sday[open] .chev { transform: rotate(180deg); }
 .sday[open] > summary .d { font-weight: 600; }
+.sday.far > summary { opacity: .78; }
+.slate { font-size: .78rem; color: var(--muted); padding: 12px 0 4px; border-top: 1px solid var(--line); }
 .sdet { display: grid; gap: 12px; padding: 2px 0 14px; }
 .sdet .sgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; background: var(--bg); border-radius: 12px; padding: 10px 12px; }
 .sdet .sgrid b { display: block; font-family: var(--display); font-size: 1.1rem; }
@@ -450,7 +452,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 53; // øk ved hver publisering, og i version.json
+const BUILD = 54; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -555,7 +557,7 @@ async function fetchFmiRaw(query, params, hours, lat, lon) {
 }
 /* FMIs meteorologvarsel for Skandinavia. Snøandel ut fra værsymbolet: 4x/5x = snø, 7x/8x = sludd. */
 async function fetchFmi(lat, lon) {
-  const rows = await fetchFmiRaw("fmi::forecast::edited::weather::scandinavia::point::simple", ["Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "WeatherSymbol3"], 8 * 24, lat, lon);
+  const rows = await fetchFmiRaw("fmi::forecast::edited::weather::scandinavia::point::simple", ["Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "WeatherSymbol3"], 10 * 24, lat, lon);
   const instants = new Map(), precip = [];
   rows.forEach((r, t) => {
     instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS), dir: num(r.WindDirection) });
@@ -580,7 +582,7 @@ async function fetchFmiHarmonie(lat, lon) {
 
 async function fetchOpenMeteo(lat, lon) {
   const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat.toFixed(4) + "&longitude=" + lon.toFixed(4) +
-    "&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,precipitation,snowfall,snow_depth,freezing_level_height&wind_speed_unit=ms&timezone=GMT&forecast_days=8&models=" +
+    "&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,precipitation,snowfall,snow_depth,freezing_level_height&wind_speed_unit=ms&timezone=GMT&forecast_days=15&models=" +
     OM_MODELS.map(m => m.id).join(",");
   const d = await getJSON(url);
   const times = d.hourly.time.map(s => Date.parse(s + ":00Z"));
@@ -1092,7 +1094,7 @@ function render() {
   renderChart(rows);
   const dd = daily(t0, 7);
   renderDays(dd);
-  renderSnow(t0, now, dd);
+  renderSnow(t0, now, daily(t0, 14));
   renderSources(t0, now);
   $("updated").textContent = "Sist oppdatert kl " + hh(lastLoad || Date.now()) + " · " + n + " av " + SOURCES.length + " kilder i snittet";
 }
@@ -1144,11 +1146,14 @@ function renderSnow(t0, now, days) {
   const today = new Date().toDateString();
   const any = days.some(d => d.snow && d.snow.avg >= 0.1);
   const CHEV = `<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+  const late = days.findIndex((d, i) => i >= 7);
   $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
-    days.map(d => {
+    days.map((d, i) => {
       const [cls, txt] = ptype(d.precip, d.snow);
       const cm = d.snow ? d.snow.avg : 0, key = d.date.toDateString();
-      return `<details class="sday" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><div class="d">${key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
+      const lbl = key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", i >= 6 ? { weekday: "long", day: "numeric", month: "short" } : { weekday: "long" }));
+      return (i === late ? `<div class="slate">Om mer enn en uke: færre kilder og større usikkerhet</div>` : "") +
+        `<details class="sday${i >= 7 ? " far" : ""}" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><div class="d">${lbl}</div>
         <span class="ptype ${cls}">${txt}</span>
         <div class="c ${cm < 0.1 ? "zero" : ""}">${cm < 0.1 ? "0 cm" : f1(cm) + " cm"}</div>${CHEV}</summary>
         <div class="sdet">${snowDetail(d, t0)}</div></details>`;
