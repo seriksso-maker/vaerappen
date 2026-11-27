@@ -178,7 +178,11 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 .hour .h { font-size: .78rem; color: var(--muted); }
 .hour .t { font-family: var(--display); font-weight: 700; font-size: 1.05rem; }
 .hour .p { font-size: .75rem; color: var(--rain); min-height: 1.1em; }
-.hour .w { font-size: .72rem; color: var(--muted); }
+.hour .w { font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.warr { width: 1em; height: 1em; vertical-align: -.15em; margin-right: 2px; color: var(--accent, currentColor); flex: none; }
+.windline { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 1rem; margin: -2px 0 4px; }
+.windline b { color: var(--fg, inherit); font-weight: 600; }
+.windline .warr { width: 1.2em; height: 1.2em; }
 
 /* Graf */
 .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: .75rem; color: var(--muted); }
@@ -224,7 +228,7 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .hour .p.s { color: var(--snow); font-weight: 600; }
 .note { font-size: .75rem; color: var(--muted); margin: 0; }
 @media (min-width: 640px) { .snow-grid { grid-template-columns: repeat(4, 1fr); } }
-.day .w { color: var(--muted); font-size: .85rem; text-align: right; min-width: 52px; }
+.day .w { color: var(--muted); font-size: .85rem; text-align: right; min-width: 52px; white-space: nowrap; }
 .day .t { font-family: var(--display); font-weight: 700; text-align: right; }
 
 /* Kilder */
@@ -387,7 +391,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 47; // øk ved hver publisering, og i version.json
+const BUILD = 48; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -439,7 +443,7 @@ async function fetchMet(lat, lon) {
   const instants = new Map(), precip = [];
   d.properties.timeseries.forEach(e => {
     const t = Date.parse(e.time), det = e.data.instant.details;
-    instants.set(t, { temp: num(det.air_temperature), wind: num(det.wind_speed) });
+    instants.set(t, { temp: num(det.air_temperature), wind: num(det.wind_speed), dir: num(det.wind_from_direction) });
     const n1 = e.data.next_1_hours, n6 = e.data.next_6_hours;
     const sym = n => (n && n.summary && n.summary.symbol_code) || "";
     const frozen = code => code.includes("snow") ? 1 : code.includes("sleet") ? 0.5 : 0;
@@ -454,7 +458,7 @@ async function fetchSmhi(lat, lon) {
   const instants = new Map(), precip = [];
   d.timeSeries.forEach(e => {
     const t = Date.parse(e.time), x = e.data;
-    instants.set(t, { temp: num(x.air_temperature), wind: num(x.wind_speed) });
+    instants.set(t, { temp: num(x.air_temperature), wind: num(x.wind_speed), dir: num(x.wind_from_direction) });
     if (e.intervalParametersStartTime) {
       const mm = num(x.precipitation_amount_mean), fp = x.precipitation_frozen_part;
       const share = typeof fp === "number" && fp >= 0 ? Math.min(100, fp) / 100 : 0;
@@ -492,10 +496,10 @@ async function fetchFmiRaw(query, params, hours, lat, lon) {
 }
 /* FMIs meteorologvarsel for Skandinavia. Snøandel ut fra værsymbolet: 4x/5x = snø, 7x/8x = sludd. */
 async function fetchFmi(lat, lon) {
-  const rows = await fetchFmiRaw("fmi::forecast::edited::weather::scandinavia::point::simple", ["Temperature", "WindSpeedMS", "Precipitation1h", "WeatherSymbol3"], 8 * 24, lat, lon);
+  const rows = await fetchFmiRaw("fmi::forecast::edited::weather::scandinavia::point::simple", ["Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "WeatherSymbol3"], 8 * 24, lat, lon);
   const instants = new Map(), precip = [];
   rows.forEach((r, t) => {
-    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS) });
+    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS), dir: num(r.WindDirection) });
     const mm = num(r.Precipitation1h), sym = Math.floor((r.WeatherSymbol3 || 0) / 10);
     const share = sym === 4 || sym === 5 ? 1 : sym === 7 || sym === 8 ? 0.5 : 0;
     if (mm !== null) precip.push({ start: t - H, end: t, mm, snow: mm * share * SNOW_RATIO });
@@ -504,10 +508,10 @@ async function fetchFmi(lat, lon) {
 }
 /* FMIs egen HARMONIE-modell, ca. 2,5 døgn fram. Nedbørsform: 2 = sludd, 3 = snø. */
 async function fetchFmiHarmonie(lat, lon) {
-  const rows = await fetchFmiRaw("fmi::forecast::harmonie::surface::point::simple", ["Temperature", "WindSpeedMS", "Precipitation1h", "PrecipitationForm"], 66, lat, lon);
+  const rows = await fetchFmiRaw("fmi::forecast::harmonie::surface::point::simple", ["Temperature", "WindSpeedMS", "WindDirection", "Precipitation1h", "PrecipitationForm"], 66, lat, lon);
   const instants = new Map(), precip = [];
   rows.forEach((r, t) => {
-    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS) });
+    instants.set(t, { temp: num(r.Temperature), wind: num(r.WindSpeedMS), dir: num(r.WindDirection) });
     const mm = num(r.Precipitation1h), f = r.PrecipitationForm;
     const share = f === 3 ? 1 : f === 2 ? 0.5 : mm && num(r.Temperature) !== null && r.Temperature <= 0 ? 1 : 0;
     if (mm !== null) precip.push({ start: t - H, end: t, mm, snow: mm * share * SNOW_RATIO });
@@ -517,19 +521,19 @@ async function fetchFmiHarmonie(lat, lon) {
 
 async function fetchOpenMeteo(lat, lon) {
   const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat.toFixed(4) + "&longitude=" + lon.toFixed(4) +
-    "&hourly=temperature_2m,wind_speed_10m,precipitation,snowfall,snow_depth,freezing_level_height&wind_speed_unit=ms&timezone=GMT&forecast_days=8&models=" +
+    "&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,precipitation,snowfall,snow_depth,freezing_level_height&wind_speed_unit=ms&timezone=GMT&forecast_days=8&models=" +
     OM_MODELS.map(m => m.id).join(",");
   const d = await getJSON(url);
   const times = d.hourly.time.map(s => Date.parse(s + ":00Z"));
   const out = {};
   OM_MODELS.forEach(m => {
-    const T = d.hourly["temperature_2m_" + m.id] || [], W = d.hourly["wind_speed_10m_" + m.id] || [], P = d.hourly["precipitation_" + m.id] || [];
+    const T = d.hourly["temperature_2m_" + m.id] || [], W = d.hourly["wind_speed_10m_" + m.id] || [], WD = d.hourly["wind_direction_10m_" + m.id] || [], P = d.hourly["precipitation_" + m.id] || [];
     const S = d.hourly["snowfall_" + m.id] || [], SD = d.hourly["snow_depth_" + m.id] || [], FL = d.hourly["freezing_level_height_" + m.id] || [];
     const instants = new Map(), precip = [];
     times.forEach((t, i) => {
       const temp = num(T[i]), wind = num(W[i]);
       const depth = num(SD[i]), fl = typeof FL[i] === "number" ? FL[i] : null;
-      if (temp !== null || wind !== null) instants.set(t, { temp, wind, depth: depth === null ? null : depth * 100, fl });
+      if (temp !== null || wind !== null) instants.set(t, { temp, wind, dir: num(WD[i]), depth: depth === null ? null : depth * 100, fl });
       if (num(P[i]) !== null) precip.push({ start: t - H, end: t, mm: P[i], snow: num(S[i]) });
     });
     out["om_" + m.id] = instants.size ? { instants, precip } : null;
@@ -646,7 +650,7 @@ function valueAt(src, t) {
   const d = data[src.id]; if (!d) return null;
   const i = d.instants.get(t);
   const p = d.precip.find(p => p.start === t && p.end === t + H);
-  return { w: weight(src.id, t), temp: i ? i.temp : null, wind: i ? i.wind : null, precip: p ? p.mm : null, snow: p && p.snow !== undefined ? p.snow : null,
+  return { w: weight(src.id, t), temp: i ? i.temp : null, wind: i ? i.wind : null, dir: i && i.dir !== undefined ? i.dir : null, precip: p ? p.mm : null, snow: p && p.snow !== undefined ? p.snow : null,
     depth: i && i.depth !== undefined ? i.depth : null, fl: i && i.fl !== undefined ? i.fl : null };
 }
 /* Vekt per kilde: de nordiske høyoppløste modellene (Yr/MET Nordic 1 km, HARMONIE, SMHI, FMI) ser
@@ -660,11 +664,19 @@ function aggregate(vals, key) {
   let sw = 0, s = 0; xs.forEach(x => { const w = x.w || 1; sw += w; s += w * x[key]; });
   return { avg: s / sw, min: Math.min(...v), max: Math.max(...v), n: v.length };
 }
+/* Vindretning: snitt som vektorer (så 350° og 10° blir nord, ikke sør), vektet med vindstyrke. */
+function aggDir(vals) {
+  let x = 0, y = 0, n = 0;
+  vals.forEach(v => { if (!v || v.dir === null || v.dir === undefined) return;
+    const k = (v.w || 1) * Math.max(0.5, v.wind || 1), r = v.dir * Math.PI / 180; x += k * Math.sin(r); y += k * Math.cos(r); n++; });
+  if (!n || Math.hypot(x, y) < 1e-6) return null;
+  return (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
+}
 function hourly(t0, hours) {
   const rows = [];
   for (let k = 0; k < hours; k++) {
     const t = t0 + k * H, vals = active().map(s => valueAt(s, t));
-    rows.push({ t, temp: aggregate(vals, "temp"), wind: aggregate(vals, "wind"), precip: aggregate(vals, "precip"), snow: aggregate(vals, "snow") });
+    rows.push({ t, dir: aggDir(vals), temp: aggregate(vals, "temp"), wind: aggregate(vals, "wind"), precip: aggregate(vals, "precip"), snow: aggregate(vals, "snow") });
   }
   return rows;
 }
@@ -683,8 +695,8 @@ function daily(t0, nDays) {
     const d1 = new Date(d0); d1.setDate(d0.getDate() + 1);
     const from = Math.max(d0.getTime(), t0), to = d1.getTime(), need = (to - from) * 0.75, per = [];
     active().forEach(s => {
-      const d = data[s.id], temps = [], winds = [];
-      d.instants.forEach((v, t) => { if (t >= from && t < to) { if (v.temp !== null) temps.push(v.temp); if (v.wind !== null) winds.push(v.wind); } });
+      const d = data[s.id], temps = [], winds = [], dirs = [];
+      d.instants.forEach((v, t) => { if (t >= from && t < to) { if (v.temp !== null) temps.push(v.temp); if (v.wind !== null) winds.push(v.wind); if (v.dir !== null && v.dir !== undefined) dirs.push(v); } });
       let covered = 0, sum = 0;
       d.precip.forEach(p => { if (p.start >= from && p.start < to && p.mm !== null) { covered += p.end - p.start; sum += p.mm; } });
       per.push({
@@ -692,12 +704,13 @@ function daily(t0, nDays) {
         tmax: temps.length >= 3 ? Math.max(...temps) : null,
         tmin: temps.length >= 3 ? Math.min(...temps) : null,
         wind: winds.length >= 3 ? Math.max(...winds) : null,
+        dir: dirs.length >= 3 ? aggDir(dirs) : null,
         precip: covered >= need ? sum : null,
         snow: windowSum(d, from, to, "snow"),
       });
     });
     const a = key => aggregate(per, key);
-    days.push({ date: d0, tmax: a("tmax"), tmin: a("tmin"), wind: a("wind"), precip: a("precip"), snow: a("snow") });
+    days.push({ date: d0, dir: aggDir(per), tmax: a("tmax"), tmin: a("tmin"), wind: a("wind"), precip: a("precip"), snow: a("snow") });
   }
   return days.filter(d => d.tmax);
 }
@@ -714,6 +727,13 @@ const nextHour = () => Math.ceil(Date.now() / H) * H;
 const FLAKE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>';
 const PIN = '<svg viewBox="0 0 24 24" fill="currentColor" aria-label="Din posisjon"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>';
 
+const DIRS = ["nord", "nordøst", "øst", "sørøst", "sør", "sørvest", "vest", "nordvest"];
+const DIRS_S = ["N", "NØ", "Ø", "SØ", "S", "SV", "V", "NV"];
+const dirIdx = d => Math.round(d / 45) % 8;
+/* Pila peker dit vinden blåser, som på Yr. */
+const ARROW = d => d === null || d === undefined ? "" : `<svg class="warr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(d + 180)}deg)" aria-hidden="true"><path d="M12 3l6 15-6-4-6 4z" fill="currentColor"/></svg>`;
+const dirTxt = d => d === null || d === undefined ? "" : "fra " + DIRS[dirIdx(d)];
+const dirS = d => d === null || d === undefined ? "" : DIRS_S[dirIdx(d)];
 function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (err ? " err" : ""); }
 
 /* ---------- Varsel på mobil (Web Push via Cloudflare-tjenesten) ---------- */
@@ -921,6 +941,7 @@ function render() {
     $("now").innerHTML = `
       <div class="now-top">
         <div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div>
+        ${now.wind ? `<div class="windline">${ARROW(now.dir)}<span>Vind <b>${f0(now.wind.avg)} m/s</b>${now.dir !== null ? " " + dirTxt(now.dir) : ""}</span></div>` : ""}
       </div>
       <div class="minis">
         <div class="mini snow${openMini === "snow" ? " open" : ""}" id="snowBox" role="button" tabindex="0" aria-expanded="${openMini === "snow"}" aria-label="Snø, trykk for mer info">
@@ -963,7 +984,7 @@ function render() {
               <div class="range">${real && real.feels !== null ? "Med vind og fuktighet, Yr nå" : "Med vindavkjøling"}</div></div>`;
         })()}
         <div><div class="lbl">Vind</div><div class="v">${f1(now.wind && now.wind.avg)}<small>m/s</small></div>
-          <div class="range">${now.wind ? f1(now.wind.min) + "–" + f1(now.wind.max) + " m/s" : "Ingen data"}</div></div>
+          <div class="range">${now.dir !== null ? cap(dirTxt(now.dir)) + "<br>" : ""}${now.wind ? f1(now.wind.min) + "–" + f1(now.wind.max) + " m/s" : "Ingen data"}</div></div>
         <div><div class="lbl">Nedbør neste time</div><div class="v">${f1(now.precip && now.precip.avg)}<small>mm</small></div>
           <div class="range">${now.precip ? f1(now.precip.min) + "–" + f1(now.precip.max) + " mm" : "Ingen data"}</div></div>
       </div>
@@ -982,7 +1003,7 @@ function render() {
       <div class="h">${String(new Date(r.t).getHours()).padStart(2, "0")}</div>
       <div class="t ${r.temp ? tclass(r.temp.avg) : ""}">${r.temp ? f0(r.temp.avg) + "°" : "–"}</div>
       ${r.snow && r.snow.avg >= 0.1 ? `<div class="p s">${f1(r.snow.avg)} cm</div>` : `<div class="p">${r.precip && r.precip.avg >= 0.05 ? f1(r.precip.avg) : ""}</div>`}
-      <div class="w">${r.wind ? f0(r.wind.avg) + " m/s" : ""}</div>
+      <div class="w">${r.wind ? ARROW(r.dir) + f0(r.wind.avg) + " m/s" : ""}</div>
     </div>`).join("");
 
   renderChart(rows);
@@ -1066,7 +1087,7 @@ function snowDetail(d, t0) {
     ${cell("Snøfall", d.snow ? f1(d.snow.avg) + " cm" : "–", span(d.snow))}
     ${cell("Nedbør", d.precip ? f1(d.precip.avg) + " mm" : "–", span(d.precip))}
     ${cell("Temperatur", `<span class="${tclass(d.tmin && d.tmin.avg)}">${f0(d.tmin && d.tmin.avg)}°</span> / <span class="${tclass(d.tmax.avg)}">${f0(d.tmax.avg)}°</span>`, "laveste / høyeste")}
-    ${cell("Vind", d.wind ? f0(d.wind.avg) + " m/s" : "–", "sterkeste")}
+    ${cell("Vind", d.wind ? f0(d.wind.avg) + " m/s" : "–", d.dir !== null && d.dir !== undefined ? "sterkeste · mest " + dirTxt(d.dir) : "sterkeste")}
     ${cell("Nullgradersgrense", fls.length ? `${f0(Math.round(Math.min(...fls) / 10) * 10)}–${f0(Math.round(Math.max(...fls) / 10) * 10)} m` : "–", fls.length && Math.max(...fls) < 50 ? "kuldegrader ned til bakken" : "moh.")}
     ${cell("Snødybde", dStart ? `${f0(dStart.avg)} → ${f0((dEnd || dStart).avg)} cm` : "–", "fra modellene")}
   </div>`;
@@ -1092,7 +1113,7 @@ function renderDays(days) {
     <div class="day">
       <div class="d">${d.date.toDateString() === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
       <div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
-      <div class="w">${d.wind ? f0(d.wind.avg) + " m/s" : "–"}</div>
+      <div class="w">${d.wind ? ARROW(d.dir) + f0(d.wind.avg) + " m/s" : "–"}</div>
       <div class="t"><span class="${tclass(d.tmax.avg)}">${f0(d.tmax.avg)}°</span> <span class="muted">/</span> <span class="${tclass(d.tmin.avg)}">${f0(d.tmin.avg)}°</span></div>
     </div>`).join("") || `<div class="muted">Ingen dagsdata.</div>`;
 }
@@ -1137,7 +1158,7 @@ function renderChart(rows) {
     const r = rows[i]; if (!r.temp) return;
     cur.setAttribute("x1", x(i)); cur.setAttribute("x2", x(i)); cur.setAttribute("opacity", ".35");
     tip.hidden = false;
-    tip.innerHTML = `<b>${cap(new Date(r.t).toLocaleString("nb-NO", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</b> · ${f1(r.temp.avg)}° · ${f1(r.wind && r.wind.avg)} m/s · ${f1(r.precip && r.precip.avg)} mm`;
+    tip.innerHTML = `<b>${cap(new Date(r.t).toLocaleString("nb-NO", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</b> · ${f1(r.temp.avg)}° · ${f1(r.wind && r.wind.avg)} m/s ${dirS(r.dir)} · ${f1(r.precip && r.precip.avg)} mm`;
     const px = x(i) * rect.width / W;
     tip.style.left = Math.min(Math.max(0, px - tip.offsetWidth / 2), rect.width - tip.offsetWidth) + "px";
   };
