@@ -22,6 +22,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final int REQ_LOC = 1;
     private static final int REQ_NOTIFY = 2;
+    private static final int REQ_BG = 3;
     private WebView web;
     private String pendingOrigin;
     private GeolocationPermissions.Callback pendingCallback;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("window.onAndroidNotify && window.onAndroidNotify(" + Alerts.canNotify(this) + ")", null);
             return;
         }
+        if (code == REQ_BG) return;
         if (code != REQ_LOC) return;
         boolean ok = hasLocation();
         if (pendingCallback != null) {
@@ -107,19 +109,24 @@ public class MainActivity extends Activity {
         if (ok) saveDeviceLocationIfNone();
     }
 
-    /** Hvis appen ikke har sendt noe sted ennå, bruk telefonens siste kjente posisjon for widgeten. */
+    /** Etter at posisjon er tillatt. */
     private void saveDeviceLocationIfNone() {
-        if (Store.hasPlace(this)) return;
-        final Location l = WeatherWidget.lastKnown(this);
-        if (l == null) return;
-        Store.savePlace(this, "Din posisjon", l.getLatitude(), l.getLongitude(), false);
-        WeatherWidget.requestUpdate(this);
+        askBackgroundOnce(); // selve posisjonen hentes i onResume
     }
 
-    @Override
-    protected void onNewIntent(Intent i) {
-        super.onNewIntent(i);
-        if (i.getBooleanExtra("update", false)) Updater.checkAndAsk(this, true);
+    /** Spør én gang om «Tillat alltid», så widgeten kan følge deg uten at appen er åpen. */
+    private void askBackgroundOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 29 || Locator.hasBackground(this) || !Locator.hasFine(this)) return;
+        android.content.SharedPreferences p = Store.prefs(this);
+        if (p.getBoolean("askedBg", false)) return;
+        p.edit().putBoolean("askedBg", true).apply();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Skal widgeten følge deg?")
+                .setMessage("Da viser widgeten været der du er, også når du ikke har åpnet appen, for eksempel på hytta. "
+                        + "Velg «Tillat hele tiden» på neste skjerm. Posisjonen brukes bare til værvarselet.")
+                .setPositiveButton("Ja", (d, w) -> requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG))
+                .setNegativeButton("Nei takk", null)
+                .show();
     }
 
     @Override
@@ -138,6 +145,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (Locator.hasAny(this) && Store.gps(this)) {
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> { if (Locator.follow(app, Locator.fresh(app, 25_000))) WeatherWidget.requestUpdate(app); }).start();
+        }
         Updater.resume(this);
     }
 
@@ -155,6 +166,7 @@ public class MainActivity extends Activity {
                 JSONObject j = new JSONObject(json);
                 if (j.has("lat") && j.has("lon")) {
                     Store.savePlace(MainActivity.this, j.optString("name", "Din posisjon"), j.getDouble("lat"), j.getDouble("lon"), true);
+                    if (j.has("gps")) Store.setGps(MainActivity.this, j.optBoolean("gps"));
                 }
                 if (j.has("temp") && !j.isNull("temp")) {
                     double snow = j.has("snow") && !j.isNull("snow") ? j.getDouble("snow") : Double.NaN;

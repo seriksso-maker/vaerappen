@@ -143,7 +143,7 @@ public class Alerts extends JobService {
         final Context c = getApplicationContext();
         new Thread(() -> {
             try { check(c); } catch (Exception ignored) {}
-            try { WeatherWidget.refresh(c); } catch (Exception ignored) {}
+            try { WeatherWidget.refresh(c, true); } catch (Exception ignored) {}
             try { notifyUpdate(c); } catch (Exception ignored) {}
             jobFinished(params, false);
         }).start();

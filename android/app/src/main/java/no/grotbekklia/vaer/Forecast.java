@@ -71,9 +71,11 @@ final class Forecast {
     static Forecast fetch(double lat, double lon) {
         final String la = String.format(Locale.US, "%.4f", lat), lo = String.format(Locale.US, "%.4f", lon);
         final long t0 = nextHour(System.currentTimeMillis());
-        ExecutorService ex = Executors.newFixedThreadPool(2);
+        ExecutorService ex = Executors.newFixedThreadPool(4);
         Future<Src> met = ex.submit(() -> met(la, lo, t0));
         Future<List<Src>> om = ex.submit(() -> openMeteo(la, lo, t0));
+        Future<Src> fmi = ex.submit(() -> fmi(la, lo, t0, false));
+        Future<Src> fmih = ex.submit(() -> fmi(la, lo, t0, true));
         List<Src> all = new ArrayList<>();
         Src metSrc = null;
         Forecast f = new Forecast();
@@ -86,6 +88,12 @@ final class Forecast {
             List<Src> l = om.get(20, TimeUnit.SECONDS);
             if (l != null) { all.addAll(l); omList.addAll(l); }
         } catch (Exception ignored) {}
+        for (Future<Src> fu : new Future[]{ fmi, fmih }) {
+            try {
+                Src x = fu.get(20, TimeUnit.SECONDS);
+                if (x != null && (x.temp != null || x.snow != null)) { all.add(x); omList.add(x); }
+            } catch (Exception ignored) {}
+        }
         ex.shutdownNow();
 
         double ts = 0, ss = 0, ms = 0; int tn = 0, sn = 0, mn = 0;
@@ -224,6 +232,56 @@ final class Forecast {
             if (s.temp != null || s.snow != null) out.add(s);
         }
         return out;
+    }
+
+    /**
+     * FMI (Finland) åpne data, som i appen: meteorologvarselet for Skandinavia, eller HARMONIE-modellen.
+     * Svaret er XML med én blokk per tid og parameter.
+     */
+    private static Src fmi(String la, String lo, long t0, boolean harmonie) throws Exception {
+        long start = t0 - H, end = start + (harmonie ? 66 : 8 * 24) * H;
+        String q = harmonie ? "fmi::forecast::harmonie::surface::point::simple" : "fmi::forecast::edited::weather::scandinavia::point::simple";
+        String params = harmonie ? "Temperature,Precipitation1h,PrecipitationForm" : "Temperature,Precipitation1h,WeatherSymbol3";
+        String xml = get("https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=" + q
+                + "&latlon=" + la + "," + lo + "&parameters=" + params + "&timestep=60"
+                + "&starttime=" + Instant.ofEpochMilli(start) + "&endtime=" + Instant.ofEpochMilli(end));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<(?:\\w+:)?Time>([^<]+)</(?:\\w+:)?Time>\\s*<(?:\\w+:)?ParameterName>([^<]+)</(?:\\w+:)?ParameterName>\\s*<(?:\\w+:)?ParameterValue>([^<]+)</(?:\\w+:)?ParameterValue>").matcher(xml);
+        Map<Long, Map<String, Double>> rows = new TreeMap<>();
+        while (m.find()) {
+            long t = Instant.parse(m.group(1).trim()).toEpochMilli();
+            double v;
+            try { v = Double.parseDouble(m.group(3).trim()); } catch (Exception e) { v = Double.NaN; }
+            rows.computeIfAbsent(t, k -> new HashMap<>()).put(m.group(2).trim(), v);
+        }
+        Src s = new Src();
+        double snow = 0, min = Double.POSITIVE_INFINITY; int hours = 0;
+        for (Map.Entry<Long, Map<String, Double>> e : rows.entrySet()) {
+            long t = e.getKey();
+            Map<String, Double> r = e.getValue();
+            Double T = r.get("Temperature"), P = r.get("Precipitation1h");
+            if (T != null && !T.isNaN()) {
+                s.temps.put(t, T);
+                if (t == t0) s.temp = T;
+                if (t >= t0 && t < t0 + 24 * H) min = Math.min(min, T);
+            }
+            if (P == null || P.isNaN()) continue;
+            double share;
+            if (harmonie) {
+                Double f = r.get("PrecipitationForm");
+                share = f != null && f == 3 ? 1 : f != null && f == 2 ? 0.5 : (P > 0 && T != null && T <= 0 ? 1 : 0);
+            } else {
+                Double w = r.get("WeatherSymbol3");
+                int sym = w == null || w.isNaN() ? 0 : (int) (w / 10);
+                share = sym == 4 || sym == 5 ? 1 : sym == 7 || sym == 8 ? 0.5 : 0;
+            }
+            double cm = P * share * SNOW_RATIO;
+            s.snowH.put(t - H, cm); // nedbøren gjelder timen før
+            if (t > t0 && t <= t0 + 24 * H) { snow += cm; hours++; }
+        }
+        if (hours >= 20) s.snow = snow;
+        if (min != Double.POSITIVE_INFINITY) s.minTemp = min;
+        return s;
     }
 
     /** Stedsnavn fra BigDataCloud, som i appen. */
