@@ -2,3 +2,8 @@ android/.gradle/
 android/build/
 android/app/build/
 android/local.properties
+
+# Signeringsnøkler skal aldri i repoet
+*.jks
+*.keystore
+android/signing/

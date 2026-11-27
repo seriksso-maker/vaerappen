@@ -19,8 +19,17 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.14.3" }
+      - name: Hent signeringsnøkkel fra secrets
+        run: |
+          echo "${{ secrets.VAER_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/vaer.jks"
+          echo "VAER_KEYSTORE_FILE=$RUNNER_TEMP/vaer.jks" >> "$GITHUB_ENV"
+
       - name: Bygg (som gammel versjon 1, for å teste oppdatering)
         working-directory: android
+        env:
+          VAER_STORE_PASSWORD: ${{ secrets.VAER_STORE_PASSWORD }}
+          VAER_KEY_ALIAS: ${{ secrets.VAER_KEY_ALIAS }}
+          VAER_KEY_PASSWORD: ${{ secrets.VAER_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease -PbuildNo=1
       - name: Sjekk signatur
         run: |

@@ -12,5 +12,5 @@ Bygges automatisk av GitHub Actions (`.github/workflows/android.yml`). Fra `main
 - https://github.com/seriksso-maker/vaerappen/releases/latest/download/SjekkVaeret.apk
 - https://github.com/seriksso-maker/vaerappen/releases/latest/download/BrattskogVaer.apk
 
-Signeringsnøkkelen ligger i `android/signing/` slik at nye versjoner kan installeres over de gamle.
+Signeringsnøkkelen ligger ikke i repoet. Den hentes fra GitHub Secrets (VAER_KEYSTORE_BASE64, VAER_STORE_PASSWORD, VAER_KEY_ALIAS, VAER_KEY_PASSWORD).
 Endringer i nettappen kommer automatisk inn i Android-appen. Bare endringer i widgeten krever ny APK.
