@@ -379,15 +379,15 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a>.</div>
-    <div>Snittet er et vanlig gjennomsnitt av kildene for samme time. Stort sprik mellom kildene betyr usikkert vær.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a> og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo.</div>
+    <div>Snittet er et gjennomsnitt av kildene for samme time. De første to døgnene teller Yr, FMI HARMONIE, SMHI og FMI mer, fordi de er laget for Norden og ser terrenget best. Yr får høyden til akkurat ditt punkt. Stort sprik mellom kildene betyr usikkert vær.</div>
     <div id="updated"></div>
   </footer>
 </main>
 
 <script>
 "use strict";
-const BUILD = 43; // øk ved hver publisering, og i version.json
+const BUILD = 44; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -421,8 +421,21 @@ async function getJSON(url) {
 const num = v => (typeof v === "number" && isFinite(v) && v > -90) ? v : null;
 
 /* Hver henter gir { instants: Map(tid -> {temp, wind}), precip: [{start, end, mm}] } */
+/* Høyde over havet for punktet, slik Yr gjør: da regner MET om temperaturen til akkurat din høyde. */
+const elevCache = new Map();
+async function elevation(lat, lon) {
+  const k = lat.toFixed(3) + "," + lon.toFixed(3);
+  if (elevCache.has(k)) return elevCache.get(k);
+  try {
+    const j = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}`);
+    const h = j && j.elevation && num(j.elevation[0]);
+    if (h !== null && h !== undefined) { elevCache.set(k, Math.round(h)); return Math.round(h); }
+  } catch {}
+  return null;
+}
 async function fetchMet(lat, lon) {
-  const d = await getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  const alt = await elevation(lat, lon);
+  const d = await getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}` + (alt !== null ? `&altitude=${Math.max(0, alt)}` : ""));
   const instants = new Map(), precip = [];
   d.properties.timeseries.forEach(e => {
     const t = Date.parse(e.time), det = e.data.instant.details;
@@ -574,13 +587,28 @@ async function fetchNetatmo(lat, lon) {
 }
 let obs = { now: null, station: null, netatmo: null };
 
-async function placeName(lat, lon) {
+/* Nærmeste stedsnavn fra Kartverket (samme kilde som Yr bruker i Norge): grend, bygd eller tettsted. */
+const PLACE_TYPES = ["By", "Tettsted", "Tettsteddel", "Bydel", "Tettbebyggelse", "Bygd", "Grend", "Boligfelt", "Hyttefelt"];
+const FARM_TYPES = ["Gard", "Bruk", "Seter", "Setervoll", "Hytte", "Turisthytte"];
+async function kartverketName(lat, lon) {
   try {
-    const j = await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=nb`);
-    const name = j.locality || j.city || j.principalSubdivision;
-    const detail = [j.city && j.city !== name ? j.city : null, j.principalSubdivision !== name ? j.principalSubdivision : null].filter(Boolean).join(", ");
-    return name ? { name, detail } : null;
+    const j = await getJSON(`https://ws.geonorge.no/stedsnavn/v1/punkt?nord=${lat.toFixed(5)}&ost=${lon.toFixed(5)}&koordsys=4258&utkoordsys=4258&radius=2000&treffPerSide=50`);
+    const list = (j.navn || []).filter(n => n.stedsnavn && n.stedsnavn[0]).sort((a, b) => a.meterFraPunkt - b.meterFraPunkt);
+    const near = list.find(n => PLACE_TYPES.includes(n.navneobjekttype)) || list.find(n => FARM_TYPES.includes(n.navneobjekttype) && n.meterFraPunkt < 600);
+    return near ? near.stedsnavn[0].skrivemåte : null;
   } catch { return null; }
+}
+async function placeName(lat, lon) {
+  const [kv, j] = await Promise.all([
+    kartverketName(lat, lon),
+    getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(4)}&longitude=${lon.toFixed(4)}&localityLanguage=nb`).catch(() => null),
+  ]);
+  const big = j ? (j.locality || j.city || j.principalSubdivision) : null;
+  const name = kv || big;
+  if (!name) return null;
+  const detail = [big && big !== name ? big : null, j && j.city && j.city !== name && j.city !== big ? j.city : null,
+    j && j.principalSubdivision && j.principalSubdivision !== name ? j.principalSubdivision : null].filter(Boolean).join(", ");
+  return { name, detail };
 }
 
 /* ---------- Tilstand ---------- */
@@ -599,13 +627,19 @@ function valueAt(src, t) {
   const d = data[src.id]; if (!d) return null;
   const i = d.instants.get(t);
   const p = d.precip.find(p => p.start === t && p.end === t + H);
-  return { temp: i ? i.temp : null, wind: i ? i.wind : null, precip: p ? p.mm : null, snow: p && p.snow !== undefined ? p.snow : null,
+  return { w: weight(src.id, t), temp: i ? i.temp : null, wind: i ? i.wind : null, precip: p ? p.mm : null, snow: p && p.snow !== undefined ? p.snow : null,
     depth: i && i.depth !== undefined ? i.depth : null, fl: i && i.fl !== undefined ? i.fl : null };
 }
+/* Vekt per kilde: de nordiske høyoppløste modellene (Yr/MET Nordic 1 km, HARMONIE, SMHI, FMI) ser
+   fjell, daler og innsjøer best, så de teller mer de første to døgnene. Etter det teller alle likt. */
+const LOCAL_W = { met: 3, fmih: 2, smhi: 2, fmi: 1.5 };
+const weight = (id, t) => (t - Date.now() < 48 * H && LOCAL_W[id]) || 1;
 function aggregate(vals, key) {
-  const v = vals.map(x => x && x[key]).filter(x => x !== null && x !== undefined);
-  if (!v.length) return null;
-  return { avg: mean(v), min: Math.min(...v), max: Math.max(...v), n: v.length };
+  const xs = vals.filter(x => x && x[key] !== null && x[key] !== undefined);
+  if (!xs.length) return null;
+  const v = xs.map(x => x[key]);
+  let sw = 0, s = 0; xs.forEach(x => { const w = x.w || 1; sw += w; s += w * x[key]; });
+  return { avg: s / sw, min: Math.min(...v), max: Math.max(...v), n: v.length };
 }
 function hourly(t0, hours) {
   const rows = [];
@@ -621,7 +655,7 @@ function windowSum(d, from, to, key) {
   d.precip.forEach(p => { if (p.start >= from && p.start < to && p[key] !== null && p[key] !== undefined) { covered += p.end - p.start; sum += p[key]; } });
   return covered >= (to - from) * 0.75 ? sum : null;
 }
-function windowAgg(from, to, key) { return aggregate(active().map(s => ({ v: windowSum(data[s.id], from, to, key) })), "v"); }
+function windowAgg(from, to, key) { return aggregate(active().map(s => ({ w: weight(s.id, from), v: windowSum(data[s.id], from, to, key) })), "v"); }
 
 function daily(t0, nDays) {
   const days = [], start = new Date(t0); start.setHours(0, 0, 0, 0);
@@ -635,6 +669,7 @@ function daily(t0, nDays) {
       let covered = 0, sum = 0;
       d.precip.forEach(p => { if (p.start >= from && p.start < to && p.mm !== null) { covered += p.end - p.start; sum += p.mm; } });
       per.push({
+        w: weight(s.id, from),
         tmax: temps.length >= 3 ? Math.max(...temps) : null,
         tmin: temps.length >= 3 ? Math.min(...temps) : null,
         wind: winds.length >= 3 ? Math.max(...winds) : null,
@@ -800,6 +835,8 @@ function renderPlace() {
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
+  const sub = $("placeSub"), p0 = place;
+  elevation(place.lat, place.lon).then(h => { if (h !== null && place === p0 && !sub.textContent.includes("moh.")) sub.textContent += (sub.textContent ? " · " : "") + h + " moh."; });
   $("geoBtn").classList.toggle("on", !!place.gps);
   renderAlerts();
 }
@@ -810,10 +847,10 @@ function snowPanel(t0) {
   const src = active(), to = t0 + 24 * H;
   const s24 = windowAgg(t0, to, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
   const vals = src.map(x => valueAt(x, t0));
-  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { fl: Math.max(0, v.fl) } : null), "fl");
+  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { w: v.w, fl: Math.max(0, v.fl) } : null), "fl");
   const blocks = [];
   for (let t = t0; t < to; t += 3 * H) {
-    const sn = aggregate(src.map(x => ({ v: windowSum(data[x.id], t, t + 3 * H, "snow") })), "v");
+    const sn = aggregate(src.map(x => ({ w: weight(x.id, t), v: windowSum(data[x.id], t, t + 3 * H, "snow") })), "v");
     const tp = aggregate(src.map(x => valueAt(x, t)), "temp");
     if (sn || tp) blocks.push({ t, sn: sn ? sn.avg : null, tp: tp ? tp.avg : null });
   }
@@ -972,7 +1009,7 @@ function ptype(precip, snow) {
 function renderSnow(t0, now, days) {
   const s24 = windowAgg(t0, t0 + 24 * H, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
   const vals = active().map(s => valueAt(s, t0));
-  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { fl: Math.max(0, v.fl) } : null), "fl");
+  const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { w: v.w, fl: Math.max(0, v.fl) } : null), "fl");
   const stat = (label, v, unit, sub) => `<div><div class="lbl">${label}</div><div class="v">${v}<small>${unit}</small></div><div class="range">${sub}</div></div>`;
   const rng = (a, unit, dec) => a ? (a.n > 1 && Math.round(a.max * 10) !== Math.round(a.min * 10) ? (dec ? f1(a.min) + "–" + f1(a.max) : f0(a.min) + "–" + f0(a.max)) + " " + unit + " · " : "") + a.n + (a.n === 1 ? " kilde" : " kilder") : "Ingen data";
   $("snowStats").innerHTML =
@@ -1017,7 +1054,7 @@ function snowDetail(d, t0) {
   const blocks = [];
   for (let t = from; t < to; t += 3 * H) {
     const e = Math.min(t + 3 * H, to);
-    const sn = aggregate(src.map(s => ({ v: windowSum(data[s.id], t, e, "snow") })), "v");
+    const sn = aggregate(src.map(s => ({ w: weight(s.id, t), v: windowSum(data[s.id], t, e, "snow") })), "v");
     const tp = aggregate(src.map(s => valueAt(s, t)), "temp");
     if (sn || tp) blocks.push({ t, sn: sn ? sn.avg : null, tp: tp ? tp.avg : null });
   }
