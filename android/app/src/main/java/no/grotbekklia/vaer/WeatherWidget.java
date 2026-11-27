@@ -55,13 +55,16 @@ public class WeatherWidget extends AppWidgetProvider {
         }
     }
 
-    static void refresh(Context ctx) {
-        if (!Store.hasPlace(ctx)) {
-            Location l = lastKnown(ctx);
-            if (l == null) return;
-            String n = Forecast.placeName(l.getLatitude(), l.getLongitude());
-            Store.savePlace(ctx, n != null ? n : "Din posisjon", l.getLatitude(), l.getLongitude(), false);
+    static void refresh(Context ctx) { refresh(ctx, false); }
+
+    /** fresh: be om ny GPS-posisjon (bare fra timesjobben, som har tid til å vente). */
+    static void refresh(Context ctx, boolean fresh) {
+        // Følg posisjonen din når widgeten oppdateres i bakgrunnen (krever «Tillat alltid» for posisjon)
+        if (!Store.hasPlace(ctx) || (Store.gps(ctx) && Locator.hasBackground(ctx))) {
+            Location l = fresh ? Locator.fresh(ctx, 30_000) : Locator.lastGood(ctx);
+            Locator.follow(ctx, l);
         }
+        if (!Store.hasPlace(ctx)) return;
         // Ikke hent på nytt oftere enn hvert 10. minutt for samme sted
         if (System.currentTimeMillis() - Store.fetchedAt(ctx) < 10 * 60_000L) { render(ctx); return; }
         double lat = Store.lat(ctx), lon = Store.lon(ctx);
@@ -77,21 +80,6 @@ public class WeatherWidget extends AppWidgetProvider {
         }
         Store.saveDetail(ctx, f.hours.toString(), f.days.toString());
         render(ctx);
-    }
-
-    static Location lastKnown(Context ctx) {
-        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null;
-        try {
-            LocationManager lm = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
-            Location best = null;
-            for (String p : lm.getProviders(true)) {
-                Location l = lm.getLastKnownLocation(p);
-                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
-            }
-            return best;
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     static String fmt1(double v) {

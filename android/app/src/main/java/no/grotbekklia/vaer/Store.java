@@ -29,6 +29,10 @@ final class Store {
                 .apply();
     }
 
+    /** Stedet følger GPS-posisjonen (ikke et sted du har søkt opp). Standard: ja. */
+    static boolean gps(Context c) { return prefs(c).getBoolean("gps", true); }
+    static void setGps(Context c, boolean on) { prefs(c).edit().putBoolean("gps", on).apply(); }
+
     static double lat(Context c) { return Double.longBitsToDouble(prefs(c).getLong("lat", 0)); }
     static double lon(Context c) { return Double.longBitsToDouble(prefs(c).getLong("lon", 0)); }
     static String name(Context c) { return prefs(c).getString("name", null); }

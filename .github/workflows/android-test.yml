@@ -31,6 +31,13 @@ jobs:
           VAER_KEY_ALIAS: ${{ secrets.VAER_KEY_ALIAS }}
           VAER_KEY_PASSWORD: ${{ secrets.VAER_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease -PbuildNo=1
+      - name: Sjekk FMI-svaret som widgeten leser
+        run: |
+          S=$(date -u +%Y-%m-%dT%H:00:00Z); E=$(date -u -d '+3 hour' +%Y-%m-%dT%H:00:00Z)
+          for Q in "fmi::forecast::harmonie::surface::point::simple&parameters=Temperature,Precipitation1h,PrecipitationForm" "fmi::forecast::edited::weather::scandinavia::point::simple&parameters=Temperature,Precipitation1h,WeatherSymbol3"; do
+            curl -s "https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=$Q&latlon=60.4000,11.0000&timestep=60&starttime=$S&endtime=$E" > fmi.xml
+            python3 -c "import re;x=open('fmi.xml').read();m=re.findall(r'<(?:\w+:)?Time>([^<]+)</(?:\w+:)?Time>\s*<(?:\w+:)?ParameterName>([^<]+)</(?:\w+:)?ParameterName>\s*<(?:\w+:)?ParameterValue>([^<]+)</(?:\w+:)?ParameterValue>',x);print('FMI treff',len(m),m[:3]) if m else print('FMI INGEN TREFF',x[:600])"
+          done
       - name: Sjekk signatur
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
@@ -55,6 +62,7 @@ jobs:
             adb shell cmd jobscheduler run -f no.grotbekklia.sjekkvaeret 4711 || true
             sleep 20
             adb shell dumpsys notification --noredact | grep -i grotbekklia | head -5 || true
+            adb emu geo fix 11.0 60.4 || true
             adb shell am force-stop no.grotbekklia.sjekkvaeret
             adb shell pm grant no.grotbekklia.sjekkvaeret android.permission.ACCESS_FINE_LOCATION || true
             adb shell am start -n no.grotbekklia.sjekkvaeret/no.grotbekklia.vaer.MainActivity
