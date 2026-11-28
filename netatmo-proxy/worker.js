@@ -17,6 +17,9 @@
 //   POST /push/sub    { sub, lat, lon, name, app, url, snow, cold }   lagre/oppdatere et abonnement
 //   POST /push/unsub  { endpoint }
 //   POST /push/test   { endpoint }  send et testvarsel med en gang
+//
+// Snødybde i Norge (NVE seNorge, beregnet for punktet ut fra målinger og vær, 1 km rutenett):
+//   GET /snow?lat=61.3&lon=12.26  ->  { source, depth (cm), date, series: [{d, cm}] }  eller { depth: null } utenfor Norge
 //   Cron-trigger (f.eks. hver time) sjekker varselet for hvert abonnement og sender ved mye snø eller sterk kulde.
 
 const ALLOWED_ORIGINS = ["https://seriksso-maker.github.io"];
@@ -38,6 +41,10 @@ export default {
       catch (e) { return json({ error: String(e.message || e) }, 500, cors); }
     }
     if (request.method !== "GET") return json({ error: "Bare GET" }, 405, cors);
+    if (url.pathname === "/snow") {
+      try { return await snowRoute(url, cors); }
+      catch (e) { return json({ error: String(e.message || e) }, 502, cors); }
+    }
 
     const lat = parseFloat(url.searchParams.get("lat"));
     const lon = parseFloat(url.searchParams.get("lon"));
@@ -320,4 +327,43 @@ function withHeaders(res, headers) {
   const r = new Response(res.body, res);
   for (const [k, v] of Object.entries(headers)) r.headers.set(k, v);
   return r;
+}
+
+/* ---------- Snødybde fra NVE (seNorge via GridTimeSeries) ---------- */
+async function snowRoute(url, cors) {
+  const lat = parseFloat(url.searchParams.get("lat")), lon = parseFloat(url.searchParams.get("lon"));
+  if (!isFinite(lat) || !isFinite(lon)) return json({ error: "Mangler gyldig lat og lon" }, 400, cors);
+  const [x, y] = utm33(lat, lon).map(Math.round);
+  const day = d => new Date(d).toISOString().slice(0, 10);
+  const end = Date.now(), start = end - 150 * 864e5;
+  const cacheKey = new Request(`https://nve-cache.local/sd/${x}/${y}/${day(end)}`);
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return withHeaders(hit, cors);
+  const r = await fetch(`https://gts.nve.no/api/GridTimeSeries/${x}/${y}/${day(start)}/${day(end)}/sd.json`, { headers: { Accept: "application/json" } });
+  if (!r.ok) return json({ depth: null, error: "NVE svarte " + r.status }, 200, cors);
+  const j = await r.json();
+  const data = j.Data || j.data || [], nodata = j.NoDataValue !== undefined ? j.NoDataValue : 65535;
+  const unit = String(j.Unit || j.unit || "mm").toLowerCase();
+  const toCm = v => unit.startsWith("cm") ? v : unit === "m" ? v * 100 : v / 10;
+  const t0 = Date.parse(j.StartDate || j.startDate || day(start)), step = (j.TimeResolution || 1440) * 60e3;
+  const series = [];
+  data.forEach((v, i) => { if (typeof v === "number" && v !== nodata && v >= 0 && v < 60000) series.push({ d: day(t0 + i * step), cm: Math.round(toCm(v) * 10) / 10 }); });
+  const last = series[series.length - 1];
+  const body = last ? { source: "NVE seNorge", depth: last.cm, date: last.d, series } : { depth: null };
+  const res = json(body, 200, { ...cors, "Cache-Control": "public, max-age=10800" });
+  await cache.put(cacheKey, res.clone());
+  return res;
+}
+/* WGS84 -> UTM sone 33 (EUREF89), som NVE bruker. */
+function utm33(lat, lon) {
+  const a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), k0 = 0.9996, lon0 = 15 * Math.PI / 180;
+  const phi = lat * Math.PI / 180, lam = lon * Math.PI / 180, n = f / (2 - f);
+  const A = a / (1 + n) * (1 + n * n / 4 + n ** 4 / 64), e = Math.sqrt(e2);
+  const t = Math.sinh(Math.atanh(Math.sin(phi)) - e * Math.atanh(e * Math.sin(phi)));
+  const xi = Math.atan2(t, Math.cos(lam - lon0)), eta = Math.atanh(Math.sin(lam - lon0) / Math.sqrt(1 + t * t));
+  const al = [n / 2 - 2 * n * n / 3 + 5 * n ** 3 / 16, 13 * n * n / 48 - 3 * n ** 3 / 5, 61 * n ** 3 / 240];
+  let X = xi, Y = eta;
+  for (let j = 0; j < 3; j++) { X += al[j] * Math.sin(2 * (j + 1) * xi) * Math.cosh(2 * (j + 1) * eta); Y += al[j] * Math.cos(2 * (j + 1) * xi) * Math.sinh(2 * (j + 1) * eta); }
+  return [500000 + k0 * A * Y, k0 * A * X];
 }

@@ -48,3 +48,13 @@ Den samme tjenesten sender varsler ved mye snø eller sterk kulde. Nøklene til 
 4. Åpne appen i Chrome, rull helt ned til «Varsel på mobil» og trykk **Slå på varsler**. Trykk **Send testvarsel** for å sjekke at det kommer fram.
 
 Varselet sjekker snitt av tre modeller (ECMWF, ICON og Yr/MET) for de neste 24 timene. Samme type varsel sendes høyst én gang per 12 timer.
+
+## 5. Snødybde i Norge (NVE)
+
+Samme tjeneste henter snødybde for akkurat punktet fra NVE (seNorge, samme som xgeo.no). Det trengs ingen nøkkel.
+
+1. Åpne tjenesten i Cloudflare → **Edit code**.
+2. Merk alt (Ctrl+A), lim inn hele den nye `worker.js` fra denne mappen, og trykk **Deploy**.
+3. Sjekk: åpne `https://netatmo-vaer.seriksso.workers.dev/snow?lat=61.32&lon=12.27`. Du skal få noe som `{"source":"NVE seNorge","depth":31,...}`.
+
+Til dette er gjort viser appene bare svenske SMHI-målinger, og bare når stasjonen er under 40 km unna.
