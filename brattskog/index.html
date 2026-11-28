@@ -475,7 +475,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 62; // øk ved hver publisering, og i version.json
+const BUILD = 63; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -984,7 +984,7 @@ function renderPlace() {
   elevation(place.lat, place.lon).then(h => { if (h !== null && place === p0 && !sub.textContent.includes("moh.")) sub.textContent += (sub.textContent ? " · " : "") + h + " moh."; });
   $("geoBtn").classList.toggle("on", !!place.gps);
   renderAlerts();
-  if (typeof renderLog === "function" && $("logBox")) try { renderLog(); } catch {}
+  if (typeof renderLog === "function" && $("logBox")) try { renderLog(); loadLog(); } catch {}
 }
 
 let nowMoreOpen = false, openMini = null;
@@ -1583,7 +1583,8 @@ let logNotes = store.get(LOGN, []);
 let logData = store.get(LOGD, null), logBusy = false, logErr = "";
 const isoDay = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
 const dayLbl = (s, o) => new Date(s + "T12:00").toLocaleDateString("nb-NO", o || { day: "numeric", month: "short" });
-const logPlace = () => logCfg.place || placeSnap();
+/* Værloggen følger stedet appen viser (GPS-posisjonen når den er på). */
+const logPlace = () => placeSnap();
 async function fetchLog(p) {
   const today = new Date(), back = n => isoDay(today.getTime() - n * 864e5);
   const ll = `latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}`;
@@ -1608,6 +1609,7 @@ async function loadLog(force) {
   try { logData = await fetchLog(p); logData.obs = await fetchSnowObs(p.lat, p.lon).catch(() => null); store.set(LOGD, logData); }
   catch (e) { logErr = "Fikk ikke hentet værhistorikken (" + e.message + ")."; }
   logBusy = false; renderLog();
+  const q = logPlace(); if (q && (Math.abs(q.lat - p.lat) > 0.005 || Math.abs(q.lon - p.lon) > 0.005)) loadLog();
 }
 function logChart(days, notes, meas) {
   const W = 340, Ht = 170, L = 30, R = 36, T = 14, B = 22, n = days.length;
@@ -1641,9 +1643,9 @@ function renderLog() {
   if (!$("logBox").open) return;
   if (!p) { el.innerHTML = `<div class="msg">Appen må vite hvor du er først.</div>`; return; }
   const sel = days.slice(-logCfg.range), from = sel.length ? sel[0].d : "9999";
-  const notes = logNotes.filter(n => n.d >= from).sort((a, b) => a.d < b.d ? 1 : -1);
+  const notes = logNotes.filter(n => n.d >= from && (n.lat === undefined || distKm(n.lat, n.lon, p.lat, p.lon) <= 5)).sort((a, b) => a.d < b.d ? 1 : -1);
   const other = cur && (Math.abs(cur.lat - p.lat) > 0.01 || Math.abs(cur.lon - p.lon) > 0.01);
-  let h = `<div class="logtop"><span>Logg for <b>${esc(p.name)}</b></span>${other ? `<button type="button" class="btn-link ghost sm" id="logMove">Bruk ${esc(cur.name)}</button>` : ""}</div>
+  let h = `<div class="logtop"><span>Logg for <b>${esc(p.name)}</b></span></div>
     <div class="seg" role="tablist">${[[7, "Uke"], [30, "Måned"], [365, "År"]].map(([v, t]) => `<button type="button" role="tab" aria-selected="${logCfg.range === v}" data-r="${v}">${t}</button>`).join("")}</div>`;
   if (!sel.length) { el.innerHTML = h + `<div class="msg">${logBusy ? "Henter værhistorikken …" : logErr || "Ingen data ennå."}</div>`; bindLog(); return; }
   const by = (k, f) => sel.filter(d => d[k] !== null).reduce((a, d) => !a || f(d[k], a[k]) ? d : a, null);
@@ -1667,16 +1669,15 @@ function renderLog() {
     <form class="lognew" id="logForm"><input type="date" id="logDate" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}" aria-label="Dato">
       <input type="text" id="logText" maxlength="140" placeholder="F.eks. brøytet, 40 cm snø" aria-label="Notat"><button type="submit" class="btn-link">Lagre</button></form>
     ${notes.length ? `<div class="lognotes">${notes.map(n => `<div><span class="muted">${dayLbl(n.d, { day: "numeric", month: "short", year: n.d.slice(0, 4) !== String(new Date().getFullYear()) ? "numeric" : undefined })}</span><span>${esc(n.t)}</span><button type="button" class="lx" data-del="${esc(n.id)}" aria-label="Slett notat">✕</button></div>`).join("")}</div>` : `<div class="muted small">Ingen notater i perioden.</div>`}
-    <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken${meas.length ? "; svarte prikker er målt snødybde på nærmeste SMHI-stasjon" : ""}. Notatene lagres bare på denne telefonen.${logBusy ? " Oppdaterer …" : ""}</p>`;
+    <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken${meas.length ? "; svarte prikker er målt snødybde på nærmeste SMHI-stasjon" : ""}. Loggen følger stedet appen viser. Notatene lagres bare på denne telefonen og vises for stedet de ble skrevet.${logBusy ? " Oppdaterer …" : ""}</p>`;
   el.innerHTML = h;
   bindLog(sel, notes, ch, mby);
 }
 function bindLog(sel, notes, ch, mby) {
-  const mv = $("logMove"); if (mv) mv.onclick = () => { logCfg.place = placeSnap(); store.set(LOGK, logCfg); renderLog(); loadLog(true); };
   document.querySelectorAll("#logIn .seg button").forEach(b => b.onclick = () => { logCfg.range = +b.dataset.r; store.set(LOGK, logCfg); renderLog(); });
   const f = $("logForm");
   if (f) f.onsubmit = e => { e.preventDefault(); const t = $("logText").value.trim(), d = $("logDate").value; if (!t || !d) return;
-    logNotes.push({ id: Date.now().toString(36), d, t }); store.set(LOGN, logNotes); renderLog(); };
+    const lp = logPlace(); logNotes.push({ id: Date.now().toString(36), d, t, lat: lp ? lp.lat : undefined, lon: lp ? lp.lon : undefined }); store.set(LOGN, logNotes); renderLog(); };
   document.querySelectorAll("#logIn [data-del]").forEach(b => b.onclick = () => { logNotes = logNotes.filter(n => n.id !== b.dataset.del); store.set(LOGN, logNotes); renderLog(); });
   const svg = document.querySelector("#logIn .logsvg"), tip = $("logTip"), cl = $("logCur");
   if (!svg || !sel) return;
@@ -1696,10 +1697,9 @@ function bindLog(sel, notes, ch, mby) {
 $("logBox").open = !!logCfg.open;
 $("logBox").addEventListener("toggle", () => {
   logCfg.open = $("logBox").open;
-  if (logCfg.open && !logCfg.place && placeSnap()) logCfg.place = placeSnap();
   store.set(LOGK, logCfg); renderLog(); if (logCfg.open) loadLog();
 });
-renderLog(); if (logCfg.open) loadLog();
+renderLog(); loadLog();
 
 /* ---------- Oppstart: vis sist brukte sted straks, og finn posisjonen ---------- */
 if (place) { if (!place.gps) place.gps = false; renderPlace(); load(); }
