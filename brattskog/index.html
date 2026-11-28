@@ -78,6 +78,15 @@ h2 { font-size: 1rem; }
 .place h1 { font-size: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
 .place h1 svg { flex: none; width: 16px; height: 16px; color: var(--accent); }
 .place h1 .maplink { color: inherit; text-decoration: underline dotted 1.5px; text-decoration-color: var(--muted); text-underline-offset: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.menuWrap { position: relative; padding-block: 0 !important; }
+.menu { position: absolute; right: 16px; top: 0; z-index: 6; min-width: 230px; max-width: calc(100vw - 32px); display: grid; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.menu[hidden] { display: none; }
+.menu-item { display: flex; align-items: center; gap: 12px; width: 100%; font: inherit; font-size: 1rem; text-align: left; color: var(--fg);
+  background: none; border: 0; border-radius: 10px; padding: 12px; cursor: pointer; }
+.menu-item:hover, .menu-item:active { background: var(--bg); }
+.menu-item svg { flex: none; width: 22px; height: 22px; }
+.menu-item.on { color: var(--accent); }
 .place .sub { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar .wrap { gap: 6px; }
 @media (max-width: 360px) { .icon-btn { width: 40px; height: 40px; } }
@@ -351,17 +360,22 @@ footer a { color: var(--accent); }
       <h1 id="placeName">Brattskog-vær</h1>
       <div class="sub" id="placeSub">Finner posisjonen din …</div>
     </div>
-    <button class="icon-btn" id="geoBtn" type="button" aria-label="Bruk min posisjon" title="Bruk min posisjon">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
-    </button>
-    <button class="icon-btn" id="searchBtn" type="button" aria-label="Søk etter sted" aria-expanded="false" title="Søk etter sted">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
-    </button>
-    <button class="icon-btn" id="themeBtn" type="button" aria-label="Tema: følger telefonen" title="Bytt mellom lyst og mørkt tema"></button>
-    <button class="icon-btn" id="refreshBtn" type="button" aria-label="Oppdater" title="Oppdater">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+    <button class="icon-btn" id="menuBtn" type="button" aria-label="Meny" aria-expanded="false" aria-controls="menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
   </div>
+  <div class="wrap menuWrap"><nav class="menu" id="menu" hidden>
+      <button class="menu-item" id="geoBtn" type="button" aria-label="Bruk min posisjon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg><span>Bruk min posisjon</span>
+      </button>
+      <button class="menu-item" id="searchBtn" type="button" aria-label="Søk etter sted" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg><span>Søk etter sted</span>
+      </button>
+      <button class="menu-item" id="themeBtn" type="button" aria-label="Tema: følger telefonen"></button>
+      <button class="menu-item" id="refreshBtn" type="button" aria-label="Oppdater">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span>Oppdater</span>
+      </button>
+  </nav></div>
   <div class="wrap searchPanel" id="searchPanel" hidden>
     <form id="searchForm" autocomplete="off">
       <input id="q" type="search" enterkeyhint="search" placeholder="Sted, f.eks. Bergen eller Göteborg" aria-label="Sted">
@@ -457,7 +471,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 57; // øk ved hver publisering, og i version.json
+const BUILD = 58; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -883,7 +897,7 @@ function renderAlerts() {
   el.innerHTML = c.on ? `
     <div>Varsler for <span class="place-on">${esc(c.place.name)}</span> når det ventes mye snø eller sterk kulde de neste 24 timene. Sjekkes hver time.</div>
     ${other ? `<div class="row"><button type="button" class="btn-link" id="alMove">Bruk ${esc(cur.name)} i stedet</button></div>` : ""}
-    <div class="msg">Vil du ha varsel for et annet sted? Søk opp stedet med forstørrelsesglasset øverst, og trykk «Bruk … i stedet» her.</div>
+    <div class="msg">Vil du ha varsel for et annet sted? Søk opp stedet med «Søk etter sted» i menyen (☰ øverst), og trykk «Bruk … i stedet» her.</div>
     <div class="row">
       <label class="num">Snø minst (cm)<input type="number" id="alSnow" min="1" max="100" step="1" value="${c.snow}"></label>
       <label class="num">Kulde under (°)<input type="number" id="alCold" min="-50" max="0" step="1" value="${c.cold}"></label>
@@ -894,7 +908,7 @@ function renderAlerts() {
     </div>` : `
     <div>Få varsel på mobilen når det ventes mye snø (${c.snow} cm eller mer) eller sterk kulde (${c.cold}° eller kaldere) de neste 24 timene. Grensene kan endres etterpå.</div>
     <div class="row"><button type="button" class="btn-link" id="alOn"${cur ? "" : " disabled"}>Slå på varsler for ${cur ? esc(cur.name) : "stedet"}</button></div>
-    <div class="msg">Vil du ha varsel for et annet sted, søk opp stedet først med forstørrelsesglasset øverst.</div>`;
+    <div class="msg">Vil du ha varsel for et annet sted, søk opp stedet først med «Søk etter sted» i menyen (☰ øverst).</div>`;
   if (alertMsg[0]) el.insertAdjacentHTML("beforeend", `<div class="msg ${alertMsg[1]}">${esc(alertMsg[0])}</div>`);
   const on = $("alOn"), off = $("alOff"), test = $("alTest"), mv = $("alMove"), sn = $("alSnow"), cd = $("alCold");
   if (on) on.onclick = async () => {
@@ -1311,9 +1325,9 @@ function setPlace(p, { reload = true, force = false } = {}) {
 
 function locationHelp() {
   const ua = navigator.userAgent;
-  if (/iPhone|iPad|iPod/.test(ua)) return "På iPhone: Innstillinger → Personvern og sikkerhet → Stedstjenester. Slå på Stedstjenester, åpne «Safari-nettsteder» og velg «Ved bruk av appen». Åpne appen på nytt og trykk på posisjonsknappen.";
-  if (/Android/.test(ua)) return "På Android: 1) Slå på Posisjon i hurtiginnstillingene. 2) Innstillinger → Apper → Chrome → Tillatelser → Posisjon → Tillat. 3) I Chrome: ⋮ → Innstillinger → Nettstedsinnstillinger → Posisjon, og sjekk at seriksso-maker.github.io ikke er blokkert. Trykk så på posisjonsknappen.";
-  return "Tillat posisjon for denne siden i nettleseren, og trykk på posisjonsknappen.";
+  if (/iPhone|iPad|iPod/.test(ua)) return "På iPhone: Innstillinger → Personvern og sikkerhet → Stedstjenester. Slå på Stedstjenester, åpne «Safari-nettsteder» og velg «Ved bruk av appen». Åpne appen på nytt og velg «Bruk min posisjon» i menyen (☰ øverst).";
+  if (/Android/.test(ua)) return "På Android: 1) Slå på Posisjon i hurtiginnstillingene. 2) Innstillinger → Apper → Chrome → Tillatelser → Posisjon → Tillat. 3) I Chrome: ⋮ → Innstillinger → Nettstedsinnstillinger → Posisjon, og sjekk at seriksso-maker.github.io ikke er blokkert. Velg så «Bruk min posisjon» i menyen (☰ øverst).";
+  return "Tillat posisjon for denne siden i nettleseren, og velg «Bruk min posisjon» i menyen (☰ øverst).";
 }
 
 let geoFailed = false, manualPick = false;
@@ -1350,7 +1364,7 @@ function locate(userAsked, retry) {
     if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
     btn.classList.remove("spin"); geoFailed = true;
     if (err.code === 1) showNotice("Appen får ikke se posisjonen din, så den viser et omtrentlig sted ut fra nettverket. " + locationHelp(), true);
-    else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og trykk på posisjonsknappen for å prøve igjen.", true);
+    else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og velg «Bruk min posisjon» i menyen (☰ øverst) for å prøve igjen.", true);
     // Fant ikke GPS i tide: vis omtrentlig sted, men fortsett å lytte etter GPS og bytt når den kommer.
     ipFallback(userAsked).then(() => { if (err.code !== 1) startFollow(); });
   // Alltid GPS (ikke bare mobilnettet, som kan bomme med mange mil på hytta). Andre forsøk venter lenger på GPS.
@@ -1396,7 +1410,7 @@ function applyTheme(announce) {
   if (theme === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", theme);
   try { theme === "auto" ? localStorage.removeItem("brattskog.theme") : localStorage.setItem("brattskog.theme", theme); } catch {}
   const t = THEMES[theme], btn = $("themeBtn");
-  btn.innerHTML = t.icon; btn.setAttribute("aria-label", "Tema: " + t.label);
+  btn.innerHTML = t.icon + `<span>Tema: ${t.label}</span>`; btn.setAttribute("aria-label", "Tema: " + t.label);
   let dark = theme === "dark";
   try { if (theme === "auto") dark = matchMedia("(prefers-color-scheme: dark)").matches; } catch {}
   document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.setAttribute("content", dark ? "#0f171e" : "#eef3f6"));
@@ -1414,7 +1428,14 @@ try {
 } catch {}
 applyTheme(false);
 
-/* ---------- Knapper ---------- */
+/* ---------- Knapper (i hamburgermenyen) ---------- */
+function setMenu(open) {
+  $("menu").hidden = !open; $("menuBtn").setAttribute("aria-expanded", String(open)); $("menuBtn").classList.toggle("on", open);
+}
+$("menuBtn").addEventListener("click", e => { e.stopPropagation(); setMenu($("menu").hidden); });
+document.addEventListener("click", e => { if (!$("menu").hidden && !e.composedPath().includes($("menu"))) setMenu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("menu").hidden) setMenu(false); });
+["geoBtn", "searchBtn", "refreshBtn"].forEach(id => $(id).addEventListener("click", () => setMenu(false)));
 $("geoBtn").addEventListener("click", () => { manualPick = false; locate(true); });
 $("refreshBtn").addEventListener("click", () => { manualRefresh = true; $("refreshBtn").classList.add("spin"); place && place.gps ? locate(true) : load(); });
 $("searchBtn").addEventListener("click", () => {
