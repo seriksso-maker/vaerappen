@@ -372,6 +372,12 @@ footer a { color: var(--accent); }
       <button class="menu-item" id="geoBtn" type="button" aria-label="Bruk min posisjon">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg><span>Bruk min posisjon</span>
       </button>
+      <button class="menu-item" id="homeBtn" type="button" aria-label="Vis været hjemme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span id="homeLbl">Hjem</span>
+      </button>
+      <button class="menu-item" id="setHomeBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg><span id="setHomeLbl">Sett dette stedet som hjem</span>
+      </button>
       <button class="menu-item" id="themeBtn" type="button" aria-label="Tema: følger telefonen"></button>
       <button class="menu-item" id="refreshBtn" type="button" aria-label="Oppdater">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span>Oppdater</span>
@@ -475,7 +481,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 63; // øk ved hver publisering, og i version.json
+const BUILD = 64; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -979,7 +985,7 @@ function renderPlace() {
   $("placeName").querySelector("a").onclick = e => { e.preventDefault(); openWxMap(); };
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
-    : (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
+    : (place.home ? "Hjem" + (place.detail ? " · " : "") : "") + (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
   const sub = $("placeSub"), p0 = place;
   elevation(place.lat, place.lon).then(h => { if (h !== null && place === p0 && !sub.textContent.includes("moh.")) sub.textContent += (sub.textContent ? " · " : "") + h + " moh."; });
   $("geoBtn").classList.toggle("on", !!place.gps);
@@ -1436,6 +1442,25 @@ try {
   mq.addEventListener ? mq.addEventListener("change", onChange) : mq.addListener(onChange);
 } catch {}
 applyTheme(false);
+
+/* ---------- Hjemplass (Steinar: Hagebekkvegen, Trysil) ---------- */
+let home = store.get("brattskog.home", { name: "Hagebekkvegen", detail: "Trysil, Innlandet", lat: 61.3176, lon: 12.2652 });
+function renderHome() {
+  $("homeLbl").textContent = "Hjem: " + home.name;
+  const here = place && !(Math.abs(place.lat - home.lat) < 0.002 && Math.abs(place.lon - home.lon) < 0.002);
+  $("setHomeBtn").hidden = !here;
+  if (here) $("setHomeLbl").textContent = "Sett " + place.name + " som hjem";
+}
+$("homeBtn").addEventListener("click", () => {
+  setMenu(false); closeSearch(); showNotice(""); manualPick = true; stopFollow();
+  setPlace({ name: home.name, detail: home.detail, lat: home.lat, lon: home.lon, gps: false, manual: true, home: true });
+});
+$("setHomeBtn").addEventListener("click", () => {
+  if (!place) return;
+  home = { name: place.name, detail: place.detail || "", lat: place.lat, lon: place.lon }; store.set("brattskog.home", home);
+  renderHome(); showNotice("Hjem er nå " + home.name); setTimeout(() => { if ($("notice").textContent.startsWith("Hjem er")) showNotice(""); }, 2500);
+});
+$("menuBtn").addEventListener("click", renderHome);
 
 /* ---------- Knapper (i hamburgermenyen) ---------- */
 function setMenu(open) {
