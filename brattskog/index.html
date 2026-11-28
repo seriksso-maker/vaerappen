@@ -255,7 +255,7 @@ svg.logsvg .snowc { fill: var(--snow); }
 .snow-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .sday { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .sday:first-of-type { border-top: 0; }
-.sday > summary { display: grid; grid-template-columns: 1fr auto 64px 16px; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+.sday > summary { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(64px,auto) 16px; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .sday > summary::-webkit-details-marker { display: none; }
 .sday .chev { width: 16px; height: 16px; color: var(--muted); transition: transform .2s; }
 .sday[open] .chev { transform: rotate(180deg); }
@@ -263,7 +263,8 @@ svg.logsvg .snowc { fill: var(--snow); }
 .sday.far > summary { opacity: .78; }
 .smore > summary { display: grid; grid-template-columns: 1fr auto 16px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; list-style: none; color: var(--accent); font-weight: 600; -webkit-tap-highlight-color: transparent; }
 .smore > summary::-webkit-details-marker { display: none; }
-.smore > summary .c { color: var(--muted); font-weight: 600; text-align: right; }
+.smore > summary .c { color: var(--muted); font-weight: 600; text-align: right; white-space: nowrap; }
+.sday > summary .c { white-space: nowrap; }
 .smore > summary .chev { width: 16px; height: 16px; transition: transform .2s; }
 .smore[open] > summary .chev { transform: rotate(180deg); }
 .slate { font-size: .78rem; color: var(--muted); padding: 12px 0 4px; border-top: 1px solid var(--line); }
@@ -401,7 +402,7 @@ footer a { color: var(--accent); }
   </section>
 
   <section class="card" aria-labelledby="snowH">
-    <h2 id="snowH">Snø</h2>
+    <h2 id="snowH">Nedbør</h2>
     <div class="snow-grid" id="snowStats"></div>
     <div id="snowDays"></div>
     <p class="note">Snøfall er regnet som ca. 0,7 cm nysnø per mm nedbør som faller som snø. Snødybden kommer fra værmodellene og kan avvike mye fra det som faktisk ligger på bakken.</p>
@@ -471,7 +472,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 60; // øk ved hver publisering, og i version.json
+const BUILD = 61; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1010,7 +1011,7 @@ function snowPanel(t0) {
       <span class="bar"><i style="width:${b.sn ? Math.max(3, 100 * b.sn / bmax) : 0}%"></i></span>
       <span class="r">${b.sn === null ? "–" : f1(b.sn) + " cm"}</span><span class="r ${tclass(b.tp)}">${b.tp === null ? "–" : f0(b.tp) + "°"}</span></div>`).join("")}</div>` : ""}
     ${per.length ? `<div class="ssrc">${per.map(x => `<span>${esc(x.name)}</span><span class="r">${f1(x.v)} cm</span>`).join("")}</div>` : ""}
-    <div class="msg">Flere dager finner du i Snø-kortet lenger ned. Trykk på Snø-boksen igjen for å lukke.</div>
+    <div class="msg">Flere dager finner du i Nedbør-kortet lenger ned. Trykk på Snø-boksen igjen for å lukke.</div>
   </div>`;
 }
 /* Mer info om Netatmo: hver stasjon med avstand, temperatur og når den målte. */
@@ -1168,19 +1169,21 @@ function renderSnow(t0, now, days) {
   const late = days.findIndex((d, i) => i >= 6);
   const rowsHtml = days.map((d, i) => {
       const [cls, txt] = ptype(d.precip, d.snow);
-      const cm = d.snow ? d.snow.avg : 0, key = d.date.toDateString();
+      const cm = d.snow ? d.snow.avg : 0, mm = d.precip ? d.precip.avg : 0, key = d.date.toDateString();
+      // Snø vises i cm, regn i mm, så kortet viser all nedbør.
+      const amt = cm >= 0.1 && cls !== "" ? f1(cm) + " cm" : mm >= 0.2 ? f1(mm) + " mm" : cm >= 0.1 ? f1(cm) + " cm" : "0";
       const lbl = key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", i >= 6 ? { weekday: "long", day: "numeric", month: "short" } : { weekday: "long" }));
       return (i === late ? `<div class="slate">Om mer enn en uke: færre kilder og større usikkerhet</div>` : "") +
         `<details class="sday${i >= 6 ? " far" : ""}" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><div class="d">${lbl}</div>
         <span class="ptype ${cls}">${txt}</span>
-        <div class="c ${cm < 0.1 ? "zero" : ""}">${cm < 0.1 ? "0 cm" : f1(cm) + " cm"}</div>${CHEV}</summary>
+        <div class="c ${amt === "0" ? "zero" : ""}">${amt}</div>${CHEV}</summary>
         <div class="sdet">${snowDetail(d, t0)}</div></details>`;
     });
-  const more = rowsHtml.slice(6), moreCm = days.slice(6).reduce((a, d) => a + (d.snow ? d.snow.avg : 0), 0);
+  const more = rowsHtml.slice(6), moreCm = days.slice(6).reduce((a, d) => a + (d.snow ? d.snow.avg : 0), 0), moreMm = days.slice(6).reduce((a, d) => a + (d.precip ? d.precip.avg : 0), 0);
   $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
     rowsHtml.slice(0, 6).join("") +
     (more.length ? `<details class="smore" id="snowMore"${snowMoreOpen ? " open" : ""}><summary><span>${snowMoreOpen ? "Skjul" : "Vis"} ${more.length} dager til</span>
-      <span class="c">${moreCm >= 0.1 ? f1(moreCm) + " cm" : "0 cm"}</span>${CHEV}</summary>${more.join("")}</details>` : "");
+      <span class="c">${moreCm >= 0.1 ? f1(moreCm) + " cm snø" : moreMm >= 0.2 ? f1(moreMm) + " mm" : "0"}</span>${CHEV}</summary>${more.join("")}</details>` : "");
   const sm = $("snowMore");
   if (sm) sm.addEventListener("toggle", () => { snowMoreOpen = sm.open; sm.querySelector("summary span").textContent = (sm.open ? "Skjul " : "Vis ") + more.length + " dager til"; });
   $("snowDays").querySelectorAll("details.sday").forEach(el => el.addEventListener("toggle", () => { el.open ? snowOpen.add(el.dataset.day) : snowOpen.delete(el.dataset.day); }));
