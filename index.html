@@ -239,6 +239,7 @@ svg.logsvg .snowc { fill: var(--snow); }
 .lognew #logText { grid-column: 1 / -1; grid-row: 2; }
 .lognew button { grid-column: 2; grid-row: 1; }
 .lognotes { display: grid; font-size: 1rem; }
+.lognbin { display: grid; gap: 10px; padding-bottom: 4px; }
 .lognotes > div { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
 .lognotes .lx { border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; padding: 2px 6px; }
 
@@ -481,7 +482,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 64; // øk ved hver publisering, og i version.json
+const BUILD = 65; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1614,6 +1615,7 @@ const LOGK = PFX + "log", LOGN = PFX + "logNotes", LOGD = PFX + "logData";
 let logCfg = store.get(LOGK, { place: null, range: 30, open: false });
 let logNotes = store.get(LOGN, []);
 let logData = store.get(LOGD, null), logBusy = false, logErr = "";
+let logNotesOpen = false;
 const isoDay = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
 const dayLbl = (s, o) => new Date(s + "T12:00").toLocaleDateString("nb-NO", o || { day: "numeric", month: "short" });
 /* Værloggen følger stedet appen viser (GPS-posisjonen når den er på). */
@@ -1698,16 +1700,19 @@ function renderLog() {
       ${stat("Snødybde nå", last.depth !== null ? f0(last.depth) + " cm" : "–", "fra modellen")}
       ${logData.obs ? stat(logData.obs.nve ? "Snødybde NVE" : "Snødybde målt", f0(logData.obs.depth) + " cm", snowObsTxt(logData.obs)) : ""}
     </div>
-    <h3>Notater</h3>
+    <details class="smore lognb" id="logNotesBox"${logNotesOpen ? " open" : ""}><summary><span>Notater</span><span class="c">${notes.length ? notes.length + (notes.length === 1 ? " notat" : " notater") : "ingen"}</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+    <div class="lognbin">
     <form class="lognew" id="logForm"><input type="date" id="logDate" value="${isoDay(Date.now())}" max="${isoDay(Date.now())}" aria-label="Dato">
       <input type="text" id="logText" maxlength="140" placeholder="F.eks. brøytet, 40 cm snø" aria-label="Notat"><button type="submit" class="btn-link">Lagre</button></form>
     ${notes.length ? `<div class="lognotes">${notes.map(n => `<div><span class="muted">${dayLbl(n.d, { day: "numeric", month: "short", year: n.d.slice(0, 4) !== String(new Date().getFullYear()) ? "numeric" : undefined })}</span><span>${esc(n.t)}</span><button type="button" class="lx" data-del="${esc(n.id)}" aria-label="Slett notat">✕</button></div>`).join("")}</div>` : `<div class="muted small">Ingen notater i perioden.</div>`}
+    </div></details>
     <p class="note">Været er hentet fra Open-Meteo sitt værarkiv og modelldata for punktet, ikke målt på stedet. Snødybden er modellens og kan avvike fra det som ligger på bakken${meas.length ? (logData.obs && logData.obs.nve ? "; svarte prikker er NVE seNorge, beregnet for punktet ut fra målinger" : "; svarte prikker er målt snødybde på nærmeste SMHI-stasjon") : ""}. Loggen følger stedet appen viser. Notatene lagres bare på denne telefonen og vises for stedet de ble skrevet.${logBusy ? " Oppdaterer …" : ""}</p>`;
   el.innerHTML = h;
   bindLog(sel, notes, ch, mby);
 }
 function bindLog(sel, notes, ch, mby) {
   document.querySelectorAll("#logIn .seg button").forEach(b => b.onclick = () => { logCfg.range = +b.dataset.r; store.set(LOGK, logCfg); renderLog(); });
+  const nb = $("logNotesBox"); if (nb) nb.addEventListener("toggle", () => { logNotesOpen = nb.open; });
   const f = $("logForm");
   if (f) f.onsubmit = e => { e.preventDefault(); const t = $("logText").value.trim(), d = $("logDate").value; if (!t || !d) return;
     const lp = logPlace(); logNotes.push({ id: Date.now().toString(36), d, t, lat: lp ? lp.lat : undefined, lon: lp ? lp.lon : undefined }); store.set(LOGN, logNotes); renderLog(); };
