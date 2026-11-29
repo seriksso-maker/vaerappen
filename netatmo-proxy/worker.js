@@ -62,11 +62,20 @@ export default {
     if (hit) return withHeaders(hit, cors);
 
     try {
-      const token = await accessToken(env);
       let stations = [];
-      for (const d of [Math.max(0.05, radius / 100), 0.15]) { // litt større enn rekkevidden, så ca. 15 km hvis det er få stasjoner
-        stations = await publicTemps(token, lat, lon, d);
-        if (stations.length >= 3) break;
+      // Hvis Netatmo avviser tilgangsnøkkelen før den skulle gått ut, lag en ny og prøv én gang til.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await accessToken(env, attempt > 0);
+        try {
+          for (const d of [Math.max(0.05, radius / 100), 0.15]) { // litt større enn rekkevidden, så ca. 15 km hvis det er få stasjoner
+            stations = await publicTemps(token, lat, lon, d);
+            if (stations.length >= 3) break;
+          }
+          break;
+        } catch (e) {
+          if (attempt === 0 && /\b(401|403)\b|access token/i.test(String(e.message || e))) continue;
+          throw e;
+        }
       }
       const result = summarize(stations, lat, lon, radius);
       const res = json(result, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
@@ -236,8 +245,8 @@ function concat(...a) { const out = new Uint8Array(a.reduce((n, x) => n + x.leng
 function b64u(u8) { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function unb64u(str) { const s = atob(str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); }
 
-async function accessToken(env) {
-  const saved = await env.TOKENS.get("access", "json");
+async function accessToken(env, force) {
+  const saved = force ? null : await env.TOKENS.get("access", "json");
   if (saved && saved.expires > Date.now() + 60000) return saved.token;
 
   const refresh = (await env.TOKENS.get("refresh")) || env.NETATMO_REFRESH_TOKEN;
