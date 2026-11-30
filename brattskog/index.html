@@ -115,6 +115,21 @@ button.primary { font: inherit; font-weight: 600; padding: 0 16px; border-radius
 }
 .notice { font-size: .85rem; color: var(--muted); padding: 8px 0 0; }
 .notice.err { color: var(--bad); }
+.warns { display: grid; gap: 8px; }
+.warn { border-radius: 14px; padding: 10px 14px; color: #1a1400; background: #ffd426; border: 2px solid #c9a000; }
+.warn.o { background: #ff9a2e; border-color: #c76a00; color: #1f0e00; }
+.warn.r { background: #d7263d; border-color: #9c1022; color: #fff; }
+.warn > summary { list-style: none; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; }
+.warn > summary::-webkit-details-marker { display: none; }
+.warn .wico { font-size: 1.4em; line-height: 1.1; flex: none; }
+.warn .wtxt { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.warn .wtxt b { font-size: 1.05rem; }
+.warn .wtxt span { font-size: .85rem; opacity: .9; }
+.warn .chev { width: 20px; height: 20px; flex: none; margin-left: auto; transition: transform .2s; }
+.warn[open] .chev { transform: rotate(180deg); }
+.warn .wbody { display: grid; gap: 8px; padding-top: 10px; font-size: .9rem; overflow-wrap: anywhere; }
+.warn .wbody p { margin: 0; white-space: pre-line; }
+.warn .wbody a { color: inherit; font-weight: 600; }
 
 main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
@@ -408,6 +423,7 @@ footer a { color: var(--accent); }
     <div class="small" id="inappHelp"></div>
   </div>
   <div class="notice" id="notice" hidden></div>
+  <div class="warns" id="warnBox" hidden></div>
 
   <section class="card" aria-label="Været nå">
     <div id="now"><div class="loading">Henter varsler fra alle leverandørene …</div></div>
@@ -477,7 +493,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Snødybde: NVE seNorge og SMHI.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
     </div>
   </details>
 
@@ -497,7 +513,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 67; // øk ved hver publisering, og i version.json
+const BUILD = 68; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1323,6 +1339,64 @@ function renderChart(rows) {
 
 /* ---------- Lasting ---------- */
 let loadId = 0, manualRefresh = false, obsLoading = false;
+/* ---------- Farevarsler (MET Norge og SMHI) ---------- */
+const WLV = { 2: ["y", "Gult"], 3: ["o", "Oransje"], 4: ["r", "Rødt"] };
+function inRing(x, y, r) { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+function inGeom(g, x, y) {
+  if (!g) return false;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+  return polys.some(p => inRing(x, y, p[0]) && !p.slice(1).some(h => inRing(x, y, h)));
+}
+async function fetchMetAlerts(lat, lon) {
+  const j = await getJSON(`https://api.met.no/weatherapi/metalerts/2.0/current.json?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`);
+  return (j.features || []).map(f => {
+    const p = f.properties || {}, iv = (f.when && f.when.interval) || [];
+    return { src: "MET", lv: parseInt(p.awareness_level) || 2, name: p.eventAwarenessName || p.event || "Farevarsel",
+      area: p.area || "", start: iv[0] ? Date.parse(iv[0]) : null, end: iv[1] ? Date.parse(iv[1]) : null,
+      parts: [p.description, p.consequences, p.instruction].filter(Boolean), url: "https://www.yr.no/nb/farevarsler" };
+  });
+}
+async function fetchSmhiAlerts(lat, lon) {
+  if (lat < 55 || lat > 69.5 || lon < 10.5 || lon > 24.5) return [];
+  const j = await getJSON("https://opendata-download-warnings.smhi.se/ibww/api/version/1/warning.json");
+  const lvl = { YELLOW: 2, ORANGE: 3, RED: 4 }, out = [];
+  (j || []).forEach(w => (w.warningAreas || []).forEach(a => {
+    const lv = lvl[a.warningLevel && a.warningLevel.code]; if (!lv) return;
+    const g = a.area && (a.area.geometry || a.area); if (!inGeom(g, lon, lat)) return;
+    out.push({ src: "SMHI", lv, name: (a.eventDescription && a.eventDescription.sv) || (w.event && w.event.sv) || "Varning",
+      area: (a.areaName && a.areaName.sv) || "", start: a.approximateStart ? Date.parse(a.approximateStart) : null,
+      end: a.approximateEnd ? Date.parse(a.approximateEnd) : null,
+      parts: (a.descriptions || []).filter(d => d.title && d.title.code !== "WHERE" && d.title.code !== "COMMENTS").map(d => d.text && d.text.sv).filter(Boolean),
+      url: "https://www.smhi.se/vader/varningar-och-brandrisk/varningar-och-meddelanden/varningar" });
+  }));
+  return out;
+}
+function whenTxt(t) {
+  const d = new Date(t), now = new Date(), day = new Date(d); day.setHours(0, 0, 0, 0);
+  const t0 = new Date(now); t0.setHours(0, 0, 0, 0); const diff = Math.round((day - t0) / 864e5);
+  const kl = "kl " + d.toLocaleTimeString("nb-NO", { hour: "2-digit" }).replace(/\D/g, "");
+  if (diff === 0) return "i dag " + kl;
+  if (diff === 1) return "i morgen " + kl;
+  return d.toLocaleDateString("nb-NO", { weekday: "long" }) + " " + kl;
+}
+function renderWarnings(list) {
+  const box = $("warnBox"), now = Date.now();
+  list = list.filter(w => !w.end || w.end > now).sort((a, b) => b.lv - a.lv || (a.start || 0) - (b.start || 0));
+  if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.innerHTML = list.map(w => {
+    const [cls, word] = WLV[Math.min(4, Math.max(2, w.lv))];
+    const span = w.start && w.start > now ? "Fra " + whenTxt(w.start) + (w.end ? " til " + whenTxt(w.end) : "") : w.end ? "Gjelder nå, til " + whenTxt(w.end) : "Gjelder nå";
+    return `<details class="warn ${cls}"><summary><span class="wico" aria-hidden="true">⚠</span><span class="wtxt"><b>${word} farevarsel: ${esc(w.name)}</b><span>${esc(span)}</span></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <div class="wbody">${w.parts.map(t => `<p>${esc(t.trim())}</p>`).join("")}<p>${esc(w.area)} · Kilde: <a href="${w.url}" target="_blank" rel="noopener">${w.src === "MET" ? "Meteorologisk institutt" : "SMHI"}</a></p></div></details>`;
+  }).join("");
+  box.hidden = false;
+}
+async function loadWarnings(lat, lon, my) {
+  const r = await Promise.allSettled([fetchMetAlerts(lat, lon), fetchSmhiAlerts(lat, lon)]);
+  if (my !== loadId) return;
+  renderWarnings(r.flatMap(x => x.status === "fulfilled" ? x.value : []));
+}
+
 async function load() {
   if (!place) return;
   const my = ++loadId;
@@ -1337,6 +1411,7 @@ async function load() {
     fetchOpenMeteo(lat, lon).then(o => { Object.assign(fresh, o); OM_MODELS.forEach(m => st["om_" + m.id] = o["om_" + m.id] ? "ok" : "ingen data her"); },
       e => OM_MODELS.forEach(m => st["om_" + m.id] = e.message)),
   ];
+  loadWarnings(lat, lon, my);
   obsLoading = true; obs = { now: null, station: null, netatmo: null, snow: null };
   Promise.allSettled([
     fetchNowcast(lat, lon).then(v => { if (my === loadId) obs.now = v; }),
@@ -1357,7 +1432,7 @@ async function load() {
 function setPlace(p, { reload = true, force = false } = {}) {
   const moved = !place || Math.abs(place.lat - p.lat) > 0.01 || Math.abs(place.lon - p.lon) > 0.01;
   place = p; store.set("brattskog.place", p);
-  if (moved) { data = {}; status = {}; $("now").innerHTML = `<div class="loading">Henter varsler fra alle leverandørene …</div>`; }
+  if (moved) { data = {}; status = {}; $("warnBox").hidden = true; $("now").innerHTML = `<div class="loading">Henter varsler fra alle leverandørene …</div>`; }
   renderPlace();
   if (reload && (force || moved || Date.now() - lastLoad > 10 * 60e3)) load();
 }
