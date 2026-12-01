@@ -271,7 +271,7 @@ svg.logsvg .snowc { fill: var(--snow); }
 .day { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .day:first-child { border-top: 0; padding-top: 0; }
 .day .d { font-weight: 600; }
-.day .i { font-size: 1.5rem; line-height: 1; text-align: center; min-width: 1.3em; }
+.day .i { font-size: 1.5rem; line-height: 1; text-align: center; width: 1.3em; }
 .day .pw { display: grid; justify-items: end; gap: 2px; min-width: 4.2em; }
 .day .pw > div { min-width: 0; }
 .day .p { color: var(--rain); font-size: .85rem; text-align: right; white-space: nowrap; }
@@ -318,7 +318,7 @@ svg.logsvg .snowc { fill: var(--snow); }
 .hour .p.s { color: var(--snow); font-weight: 600; }
 .note { font-size: .75rem; color: var(--muted); margin: 0; }
 .day .w { color: var(--muted); font-size: .85rem; text-align: right; white-space: nowrap; }
-.day .t { font-family: var(--display); font-weight: 700; text-align: right; white-space: nowrap; }
+.day .t { font-family: var(--display); font-weight: 700; text-align: right; white-space: nowrap; min-width: 5.6em; }
 
 /* Kilder */
 .srcbox summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; min-height: 32px; }
@@ -527,7 +527,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 70; // øk ved hver publisering, og i version.json
+const BUILD = 71; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -612,6 +612,13 @@ function symDay(date) {
   [6, 12].forEach(h => { const t = a + h * H; if (t + 6 * H > now) take(metSym.h6.get(t)); });
   if (!best) for (let h = 0; h < 24; h++) take(metSym.h6.get(a + h * H) || metSym.h1.get(a + h * H));
   return best;
+}
+/* Symbol for en dag i lista. Venter snittet nedbør, men Yr viser bare sol/sky (nedbøren kommer
+   f.eks. om natta), brukes nedbørssymbolet, så symbolet stemmer med mm-tallet ved siden av. */
+function daySym(d) {
+  const y = symDay(d.date), p = symFromPrecip(d.precip, d.snow);
+  if (p && d.precip.avg < 1) p.txt = "Lett " + p.txt.toLowerCase();
+  return p && (!y || y.rank < 6) ? p : y || p;
 }
 /* Reserve når Yr mangler: symbol ut fra snittet av nedbør. */
 function symFromPrecip(precip, snow) {
@@ -1294,7 +1301,7 @@ function renderSnow(t0, now, days) {
       const cm = d.snow ? d.snow.avg : 0, mm = d.precip ? d.precip.avg : 0, key = d.date.toDateString();
       // Snø vises i cm, regn i mm, så kortet viser all nedbør.
       const amt = cm >= 0.1 && cls === "snow" ? f1(cm) + " cm snø" : mm >= 0.2 ? f1(mm) + " mm " + (cls === "sleet" ? "sludd" : cls === "snow" ? "snø" : "regn") : cm >= 0.1 ? f1(cm) + " cm snø" : "Opphold";
-      const sy = symDay(d.date) || symFromPrecip(d.precip, d.snow);
+      const sy = daySym(d);
       const lbl = key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", i >= 6 ? { weekday: "long", day: "numeric", month: "short" } : { weekday: "long" }));
       return (i === late ? `<div class="slate">Om mer enn en uke: færre kilder og større usikkerhet</div>` : "") +
         `<details class="sday${i >= 6 ? " far" : ""}" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><span class="i"${sy ? ` role="img" aria-label="${esc(sy.txt)}"` : ""}>${sy ? sy.icon : ""}</span><div class="d">${lbl}</div>
@@ -1351,7 +1358,7 @@ function renderDays(days) {
   $("days").innerHTML = days.map(d => `
     <div class="day">
       <div class="d">${d.date.toDateString() === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
-      ${(() => { const x = symDay(d.date) || symFromPrecip(d.precip, d.snow); return `<div class="i"${x ? ` role="img" aria-label="${esc(x.txt)}" title="${esc(x.txt)}"` : ""}>${x ? x.icon : ""}</div>`; })()}
+      ${(() => { const x = daySym(d); return `<div class="i"${x ? ` role="img" aria-label="${esc(x.txt)}" title="${esc(x.txt)}"` : ""}>${x ? x.icon : ""}</div>`; })()}
       <div class="t"><span class="${tclass(d.tmax.avg)}">${f0(d.tmax.avg)}°</span> <span class="muted">/</span> <span class="${tclass(d.tmin.avg)}">${f0(d.tmin.avg)}°</span></div>
       <div class="pw"><div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
       <div class="w">${d.wind ? ARROW(d.dir) + f0(d.wind.avg) + " m/s" : "–"}</div></div>
