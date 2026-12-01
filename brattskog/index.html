@@ -115,6 +115,10 @@ button.primary { font: inherit; font-weight: 600; padding: 0 16px; border-radius
 }
 .notice { font-size: .85rem; color: var(--muted); padding: 8px 0 0; }
 .notice.err { color: var(--bad); }
+.notice.info { color: var(--fg, inherit); background: var(--card, transparent); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+.notice details { margin-top: 6px; }
+.notice summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.notice .help { color: var(--muted); margin-top: 6px; line-height: 1.45; }
 .warns { display: grid; gap: 8px; }
 .warn { border-radius: 14px; padding: 10px 14px; color: #1a1400; background: #ffd426; border: 2px solid #c9a000; }
 .warn.o { background: #ff9a2e; border-color: #c76a00; color: #1f0e00; }
@@ -137,6 +141,10 @@ main.wrap { display: grid; gap: 14px; padding-block: 6px 28px; padding-bottom: c
 
 /* Nå */
 .now-top { display: grid; justify-items: start; }
+.now-row { display: flex; align-items: center; gap: 14px; }
+.now-row .wxi { font-size: min(3.4rem, 15vw); line-height: 1; margin-bottom: 8px; }
+.wxtxt { font-weight: 600; font-size: 1.05rem; margin: -2px 0 4px; }
+.place h1 .mapic { width: 18px; height: 18px; color: var(--accent); flex: none; }
 .now-top .chip { display: inline-block; margin-top: 8px; }
 .more > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; font-size: .85rem; color: var(--accent); font-weight: 600; padding: 2px 0; }
 .more > summary::-webkit-details-marker { display: none; }
@@ -260,24 +268,28 @@ svg.logsvg .snowc { fill: var(--snow); }
 
 /* Dager */
 .days { display: grid; }
-.day { display: grid; grid-template-columns: 1fr auto auto 84px; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.day { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .day:first-child { border-top: 0; padding-top: 0; }
 .day .d { font-weight: 600; }
-.day .p { color: var(--rain); font-size: .85rem; text-align: right; min-width: 52px; }
+.day .i { font-size: 1.5rem; line-height: 1; text-align: center; min-width: 1.3em; }
+.day .pw { display: grid; justify-items: end; gap: 2px; min-width: 4.2em; }
+.day .pw > div { min-width: 0; }
+.day .p { color: var(--rain); font-size: .85rem; text-align: right; white-space: nowrap; }
 /* Snø */
-.snow-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px 12px; }
+.snow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5em, 1fr)); gap: 10px 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.snow-grid .sfl { grid-column: 1 / -1; color: var(--muted); font-size: .85rem; }
 .snow-grid > div, .login .sgrid > div { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
-.snow-grid .v { font-family: var(--display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.snow-grid .v { font-family: var(--display); font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .snow-grid .v small { font-size: .9rem; font-weight: 500; color: var(--muted); margin-left: 2px; }
 .sday { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .sday:first-of-type { border-top: 0; }
-.sday > summary { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(64px,auto) 16px; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+.srcbox .sday > summary, .sday > summary { display: grid; justify-content: stretch; grid-template-columns: auto minmax(0,1fr) auto 16px; align-items: center; gap: 12px; padding: 11px 0; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
 .sday > summary::-webkit-details-marker { display: none; }
 .sday .chev { width: 16px; height: 16px; color: var(--muted); transition: transform .2s; }
 .sday[open] .chev { transform: rotate(180deg); }
 .sday[open] > summary .d { font-weight: 600; }
 .sday.far > summary { opacity: .78; }
-.smore > summary { display: grid; grid-template-columns: 1fr auto 16px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; list-style: none; color: var(--accent); font-weight: 600; -webkit-tap-highlight-color: transparent; }
+.srcbox .smore > summary, .smore > summary { display: grid; justify-content: stretch; grid-template-columns: 1fr 16px; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; list-style: none; color: var(--accent); font-weight: 600; -webkit-tap-highlight-color: transparent; }
 .smore > summary::-webkit-details-marker { display: none; }
 .smore > summary .c { color: var(--muted); font-weight: 600; text-align: right; white-space: nowrap; }
 .sday > summary .c { white-space: nowrap; }
@@ -296,15 +308,17 @@ svg.logsvg .snowc { fill: var(--snow); }
 .ssrc { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: .85rem; }
 .ssrc .r { text-align: right; font-weight: 600; }
 .sday .c { text-align: right; font-weight: 600; }
+.sday .i { font-size: 1.3rem; line-height: 1; text-align: center; width: 1.3em; }
+.sday > summary .d { text-align: left; }
+.snow-grid .v { white-space: nowrap; }
 .sday .c.zero { color: var(--muted); font-weight: 400; }
 .ptype { font-size: .72rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .ptype.snow { color: var(--snow); border-color: var(--snow); }
 .ptype.sleet { color: var(--rain); border-color: var(--rain); }
 .hour .p.s { color: var(--snow); font-weight: 600; }
 .note { font-size: .75rem; color: var(--muted); margin: 0; }
-@media (min-width: 640px) { .snow-grid { grid-template-columns: repeat(4, minmax(0,1fr)); } }
-.day .w { color: var(--muted); font-size: .85rem; text-align: right; min-width: 52px; white-space: nowrap; }
-.day .t { font-family: var(--display); font-weight: 700; text-align: right; }
+.day .w { color: var(--muted); font-size: .85rem; text-align: right; white-space: nowrap; }
+.day .t { font-family: var(--display); font-weight: 700; text-align: right; white-space: nowrap; }
 
 /* Kilder */
 .srcbox summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; min-height: 32px; }
@@ -456,7 +470,7 @@ footer a { color: var(--accent); }
 
   <details class="card srcbox" id="logBox">
     <summary>
-      <span><h2>Værlogg</h2><span class="muted small" id="logSum"></span></span>
+      <span><h2>Været som har vært</h2><span class="muted small" id="logSum"></span></span>
       <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </summary>
     <div class="login" id="logIn"></div>
@@ -493,7 +507,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Værlogg: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Været som har vært: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
     </div>
   </details>
 
@@ -513,7 +527,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 69; // øk ved hver publisering, og i version.json
+const BUILD = 70; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -571,15 +585,52 @@ async function elevation(lat, lon) {
   } catch {}
   return null;
 }
+/* Værsymbol fra Yr (sol, sky, regn, snø) per time og per 6 timer. Brukes bare til visning. */
+let metSym = { h1: new Map(), h6: new Map() };
+const SYM_TXT = { clearsky: "Klarvær", fair: "Lettskyet", partlycloudy: "Delvis skyet", cloudy: "Skyet", fog: "Tåke",
+  lightrain: "Lett regn", rain: "Regn", heavyrain: "Kraftig regn", lightrainshowers: "Lette regnbyger", rainshowers: "Regnbyger", heavyrainshowers: "Kraftige regnbyger",
+  lightsleet: "Lett sludd", sleet: "Sludd", heavysleet: "Kraftig sludd", lightsleetshowers: "Lette sluddbyger", sleetshowers: "Sluddbyger", heavysleetshowers: "Kraftige sluddbyger",
+  lightsnow: "Lett snø", snow: "Snø", heavysnow: "Kraftig snø", lightsnowshowers: "Lette snøbyger", snowshowers: "Snøbyger", heavysnowshowers: "Kraftige snøbyger" };
+function symInfo(code) {
+  if (!code) return null;
+  const base = code.replace(/_(day|night|polartwilight)$/, ""), night = /_night$/.test(code);
+  const thunder = base.includes("thunder"), b = base.replace("andthunder", "");
+  const icon = thunder ? "⛈️" : b.includes("snow") || b.includes("sleet") ? "🌨️" : b.includes("showers") ? "🌦️" : b.includes("rain") ? "🌧️"
+    : b === "fog" ? "🌫️" : b === "cloudy" ? "☁️" : b === "partlycloudy" ? "⛅" : night ? "🌙" : b === "fair" ? "🌤️" : "☀️";
+  const txt = (SYM_TXT[b] || "") + (thunder ? (SYM_TXT[b] ? " og torden" : "Torden") : "");
+  return { icon, txt, rank: thunder ? 9 : b.includes("snow") ? 8 : b.includes("sleet") ? 7 : b.includes("rain") ? 6 : b === "fog" ? 4 : b === "cloudy" ? 3 : b === "partlycloudy" ? 2 : b === "fair" ? 1 : 0 };
+}
+/* Symbol for timen som starter ved t (eller timen før, om Yr ikke har den). */
+function symNow(t) { return symInfo(metSym.h1.get(t) || metSym.h1.get(t - H) || metSym.h6.get(t) || metSym.h6.get(t - H)); }
+/* Symbol for en dag: det «verste» været mellom kl 06 og 18 (eller resten av dagen). */
+function symDay(date) {
+  const d0 = new Date(date); d0.setHours(0, 0, 0, 0);
+  const a = d0.getTime(), now = Date.now();
+  let best = null;
+  const take = c => { const x = symInfo(c); if (x && (!best || x.rank > best.rank)) best = x; };
+  for (let h = 6; h < 18; h++) { const t = a + h * H; if (t + H < now) continue; take(metSym.h1.get(t)); }
+  [6, 12].forEach(h => { const t = a + h * H; if (t + 6 * H > now) take(metSym.h6.get(t)); });
+  if (!best) for (let h = 0; h < 24; h++) take(metSym.h6.get(a + h * H) || metSym.h1.get(a + h * H));
+  return best;
+}
+/* Reserve når Yr mangler: symbol ut fra snittet av nedbør. */
+function symFromPrecip(precip, snow) {
+  const k = ptype(precip, snow);
+  return !precip || precip.avg < 0.2 ? null : k[0] === "snow" ? { icon: "🌨️", txt: "Snø" } : k[0] === "sleet" ? { icon: "🌨️", txt: "Sludd" } : { icon: "🌧️", txt: "Regn" };
+}
 async function fetchMet(lat, lon) {
+  metSym = { h1: new Map(), h6: new Map() };
   const alt = await elevation(lat, lon);
   const d = await getJSON(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}` + (alt !== null ? `&altitude=${Math.max(0, alt)}` : ""));
-  const instants = new Map(), precip = [];
+  const instants = new Map(), precip = [], h1 = new Map(), h6 = new Map();
+  metSym = { h1, h6 };
   d.properties.timeseries.forEach(e => {
     const t = Date.parse(e.time), det = e.data.instant.details;
     instants.set(t, { temp: num(det.air_temperature), wind: num(det.wind_speed), dir: num(det.wind_from_direction) });
     const n1 = e.data.next_1_hours, n6 = e.data.next_6_hours;
     const sym = n => (n && n.summary && n.summary.symbol_code) || "";
+    if (sym(n1)) h1.set(t, sym(n1));
+    if (sym(n6)) h6.set(t, sym(n6));
     const frozen = code => code.includes("snow") ? 1 : code.includes("sleet") ? 0.5 : 0;
     const add = (n, len) => { const mm = num(n.details.precipitation_amount); precip.push({ start: t, end: t + len, mm, snow: mm === null ? null : mm * frozen(sym(n)) * SNOW_RATIO }); };
     if (n1) add(n1, H); else if (n6) add(n6, 6 * H);
@@ -896,7 +947,11 @@ const dirIdx = d => Math.round(d / 45) % 8;
 const ARROW = d => d === null || d === undefined ? "" : `<svg class="warr" viewBox="0 0 24 24" style="transform:rotate(${Math.round(d + 180)}deg)" aria-hidden="true"><path d="M12 3l6 15-6-4-6 4z" fill="currentColor"/></svg>`;
 const dirTxt = d => d === null || d === undefined ? "" : "fra " + DIRS[dirIdx(d)];
 const dirS = d => d === null || d === undefined ? "" : DIRS_S[dirIdx(d)];
-function showNotice(text, err) { const n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (err ? " err" : ""); }
+function showNotice(text, err, help) {
+  const n = $("notice"); n.hidden = !text; n.className = "notice" + (help ? " info" : err ? " err" : "");
+  if (help) { n.innerHTML = `<div>${esc(text)}</div><details><summary>Slik fikser du det</summary><div class="help">${esc(help)}</div></details>`; }
+  else n.textContent = text || "";
+}
 
 /* ---------- Varsel på mobil (Web Push via Cloudflare-tjenesten) ---------- */
 const PUSH_URL = NETATMO_URL ? NETATMO_URL.replace(/\/?$/, "/") + "push/" : "";
@@ -1029,12 +1084,13 @@ function toAndroid(temp, snow) {
   } catch {}
 }
 
+const MAPIC = '<svg class="mapic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>';
 function renderPlace() {
   if (!place) return;
   toAndroid();
   // Trykk på stedsnavnet åpner et værkart for stedet.
-  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="#kart" title="Vis værkart">${esc(place.name)}</a>`;
-  $("placeName").querySelector("a").onclick = e => { e.preventDefault(); openWxMap(); };
+  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="#kart" title="Vis værkart">${esc(place.name)}</a>` + `<a href="#kart" class="mapbtn" aria-label="Vis værkart" title="Vis værkart">${MAPIC}</a>`;
+  $("placeName").querySelectorAll("a").forEach(a => a.onclick = e => { e.preventDefault(); openWxMap(); });
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.home ? "Hjem" + (place.detail ? " · " : "") : "") + (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
@@ -1062,11 +1118,11 @@ function snowPanel(t0) {
   const per = src.map(x => ({ name: x.name, v: windowSum(data[x.id], t0, to, "snow") })).filter(x => x.v !== null).sort((a, b) => b.v - a.v);
   return `<div class="ntpanel snowpanel">
     <div class="ntsum">
-      <div><span class="lbl">24 t</span><b>${s24 ? f1(s24.avg) : "–"} cm</b></div>
+      <div><span class="lbl">Neste døgn</span><b>${s24 ? f1(s24.avg) : "–"} cm</b></div>
       <div><span class="lbl">7 døgn</span><b>${s7 ? f1(s7.avg) : "–"} cm</b></div>
-      <div><span class="lbl">${obs.snow ? (obs.snow.nve ? "NVE" : "Målt " + esc(obs.snow.name)) : "Dybde"}</span><b>${obs.snow ? f0(obs.snow.depth) : depth ? f0(depth.avg) : "–"} cm</b></div>
+      <div><span class="lbl">Ligger nå</span><b>${obs.snow ? f0(obs.snow.depth) : depth ? f0(depth.avg) : "–"} cm</b></div>
     </div>
-    ${obs.snow ? `<div class="msg">${obs.snow.nve ? "Snødybde" : "Målt snødybde"}: ${snowObsTxt(obs.snow)} ${depth ? "Modellene sier " + f0(depth.avg) + " cm." : ""}</div>` : ""}
+    ${obs.snow ? `<div class="msg">${obs.snow.nve ? "Snødybde fra NVE" : "Målt snødybde"}: ${snowObsTxt(obs.snow)} ${depth ? "Modellene sier " + f0(depth.avg) + " cm." : ""}</div>` : ""}
     <div class="msg">${fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken." : `Nullgradersgrense ca. ${f0(Math.round(fl.avg / 10) * 10)} moh.`) : ""}${s24 && s24.n > 1 ? ` Kildene spriker fra ${f1(s24.min)} til ${f1(s24.max)} cm.` : ""}</div>
     ${blocks.length ? `<div style="display:grid;gap:6px">${blocks.map(b => `<div class="sblk"><span>kl ${String(new Date(b.t).getHours()).padStart(2, "0")}</span>
       <span class="bar"><i style="width:${b.sn ? Math.max(3, 100 * b.sn / bmax) : 0}%"></i></span>
@@ -1104,16 +1160,18 @@ function render() {
     const s24 = windowAgg(t0, t0 + 24 * H, "snow"), depthNow = aggregate(active().map(s => valueAt(s, t0)), "depth");
     toAndroid(now.temp.avg, s24 ? s24.avg : null);
     const chip = spread <= 1.5 ? ["ok", "Kildene er enige"] : spread <= 3 ? ["", "Litt sprik mellom kildene"] : ["warn", "Stort sprik, usikkert"];
+    const wx = symNow(t0) || symFromPrecip(now.precip, now.snow);
     $("now").innerHTML = `
       <div class="now-top">
-        <div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div>
+        <div class="now-row">${wx ? `<span class="wxi" role="img" aria-label="${esc(wx.txt)}">${wx.icon}</span>` : ""}<div class="big ${tclass(now.temp.avg)}">${f1(now.temp.avg)}<small>°</small></div></div>
+        ${wx && wx.txt ? `<div class="wxtxt">${esc(wx.txt)}</div>` : ""}
         ${now.wind ? `<div class="windline">${ARROW(now.dir)}<span>Vind <b>${f0(now.wind.avg)} m/s</b>${now.dir !== null ? " " + dirTxt(now.dir) : ""}</span></div>` : ""}
       </div>
       <div class="minis">
-        <div class="mini snow${openMini === "snow" ? " open" : ""}" id="snowBox" role="button" tabindex="0" aria-expanded="${openMini === "snow"}" aria-label="Snø, trykk for mer info">
-          <div class="lbl">${FLAKE}Snø 24 t<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+        <div class="mini snow${openMini === "snow" ? " open" : ""}" id="snowBox" role="button" tabindex="0" aria-expanded="${openMini === "snow"}" aria-label="Nysnø neste døgn og snødybde nå, trykk for mer info">
+          <div class="lbl">${FLAKE}Nysnø neste døgn<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
           <div class="mv">${s24 ? f1(s24.avg) : "–"}<small>cm</small></div>
-          <div class="ms">${obs.snow ? (obs.snow.nve ? "NVE: " + f0(obs.snow.depth) + " cm" : "Målt " + f0(obs.snow.depth) + " cm · " + esc(obs.snow.name)) : depthNow ? "Dybde " + f0(depthNow.avg) + " cm" : "Dybde ukjent"}</div>
+          <div class="ms">${obs.snow ? "Snødybde nå: " + f0(obs.snow.depth) + " cm" : depthNow ? "Snødybde nå: ca. " + f0(depthNow.avg) + " cm" : "Snødybde ukjent"}</div>
         </div>
         ${(() => {
           const nt = obs.netatmo;
@@ -1132,7 +1190,7 @@ function render() {
       </div>
       ${openMini === "nt" && obs.netatmo && !obs.netatmo.error ? ntPanel(obs.netatmo) : openMini === "snow" ? snowPanel(t0) : ""}
       <details class="more" id="nowMore"${nowMoreOpen ? " open" : ""}>
-        <summary>Mer <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <summary>Vis detaljer <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
         <div class="more-in">
         <div class="lbl">Kl ${hh(t0)} · snitt av ${now.temp.n} kilder · fra ${f1(now.temp.min)}° til ${f1(now.temp.max)}° <span class="chip ${chip[0]}">${chip[1]}</span></div>
       <div class="now-grid">
@@ -1216,17 +1274,17 @@ function renderSnow(t0, now, days) {
   const s24 = windowAgg(t0, t0 + 24 * H, "snow"), s7 = windowAgg(t0, t0 + 7 * 24 * H, "snow");
   const vals = active().map(s => valueAt(s, t0));
   const depth = aggregate(vals, "depth"), fl = aggregate(vals.map(v => v && v.fl !== null ? { w: v.w, fl: Math.max(0, v.fl) } : null), "fl");
-  const stat = (label, v, unit, sub) => `<div><div class="lbl">${label}</div><div class="v">${v}<small>${unit}</small></div><div class="range">${sub}</div></div>`;
+  const stat = (label, v, unit, sub) => `<div><div class="lbl">${label}</div><div class="v">${v}<small>${unit}</small></div>${sub ? `<div class="range">${sub}</div>` : ""}</div>`;
   const rng = (a, unit, dec) => a ? (a.n > 1 && Math.round(a.max * 10) !== Math.round(a.min * 10) ? (dec ? f1(a.min) + "–" + f1(a.max) : f0(a.min) + "–" + f0(a.max)) + " " + unit + " · " : "") + a.n + (a.n === 1 ? " kilde" : " kilder") : "Ingen data";
   const p24 = windowAgg(t0, t0 + 24 * H, "mm");
   $("precipSum").textContent = [s24 && s24.avg >= 0.1 ? `Snø neste 24 t: ${f1(s24.avg)} cm` : p24 && p24.avg >= 0.2 ? `Neste 24 t: ${f1(p24.avg)} mm` : "Opphold neste 24 t",
     s7 && s7.avg >= 0.1 ? `7 døgn: ${f1(s7.avg)} cm snø` : ""].filter(Boolean).join(" · ") + " · trykk for mer";
+  // Bare tre tall øverst: nysnø i døgnet, nysnø i uka og snøen som ligger nå. Detaljer ligger i hver dag.
   $("snowStats").innerHTML =
-    stat("Snøfall neste 24 t", s24 ? f1(s24.avg) : "–", "cm", rng(s24, "cm", true)) +
-    stat("Snøfall neste 7 døgn", s7 ? f1(s7.avg) : "–", "cm", rng(s7, "cm", true)) +
-    stat("Snødybde nå (modell)", depth ? f0(depth.avg) : "–", "cm", rng(depth, "cm")) +
-    stat(obs.snow && obs.snow.nve ? "Snødybde NVE" : "Snødybde målt", obs.snow ? f0(obs.snow.depth) : "–", "cm", obs.snow ? snowObsTxt(obs.snow) : obsLoading ? "Henter …" : "Ingen målestasjon i nærheten") +
-    stat("Nullgradersgrense", fl ? f0(Math.round(fl.avg / 10) * 10) : "–", "moh.", fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken · " : "") + rng(fl, "m") : "Ingen data");
+    stat("Nysnø neste døgn", s24 ? f1(s24.avg) : "–", "cm") +
+    stat("Nysnø 7 døgn", s7 ? f1(s7.avg) : "–", "cm") +
+    stat("Snødybde nå", obs.snow ? f0(obs.snow.depth) : depth ? "ca. " + f0(depth.avg) : "–", "cm") +
+    `<div class="sfl">${fl ? (fl.avg < 50 ? "Kuldegrader helt ned til bakken." : `Nullgradersgrense ca. ${f0(Math.round(fl.avg / 100) * 100)} moh.`) : ""}${obs.snow ? ` Snødybde: ${obs.snow.nve ? "NVE" : "målt " + esc(obs.snow.name)}.` : depth ? " Snødybde: værmodellene." : ""}</div>`;
   const today = new Date().toDateString();
   const any = days.some(d => d.snow && d.snow.avg >= 0.1);
   const CHEV = `<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
@@ -1235,19 +1293,18 @@ function renderSnow(t0, now, days) {
       const [cls, txt] = ptype(d.precip, d.snow);
       const cm = d.snow ? d.snow.avg : 0, mm = d.precip ? d.precip.avg : 0, key = d.date.toDateString();
       // Snø vises i cm, regn i mm, så kortet viser all nedbør.
-      const amt = cm >= 0.1 && cls !== "" ? f1(cm) + " cm" : mm >= 0.2 ? f1(mm) + " mm" : cm >= 0.1 ? f1(cm) + " cm" : "0";
+      const amt = cm >= 0.1 && cls === "snow" ? f1(cm) + " cm snø" : mm >= 0.2 ? f1(mm) + " mm " + (cls === "sleet" ? "sludd" : cls === "snow" ? "snø" : "regn") : cm >= 0.1 ? f1(cm) + " cm snø" : "Opphold";
+      const sy = symDay(d.date) || symFromPrecip(d.precip, d.snow);
       const lbl = key === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", i >= 6 ? { weekday: "long", day: "numeric", month: "short" } : { weekday: "long" }));
       return (i === late ? `<div class="slate">Om mer enn en uke: færre kilder og større usikkerhet</div>` : "") +
-        `<details class="sday${i >= 6 ? " far" : ""}" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><div class="d">${lbl}</div>
-        <span class="ptype ${cls}">${txt}</span>
-        <div class="c ${amt === "0" ? "zero" : ""}">${amt}</div>${CHEV}</summary>
+        `<details class="sday${i >= 6 ? " far" : ""}" data-day="${key}"${snowOpen.has(key) ? " open" : ""}><summary><span class="i"${sy ? ` role="img" aria-label="${esc(sy.txt)}"` : ""}>${sy ? sy.icon : ""}</span><div class="d">${lbl}</div>
+        <div class="c ${amt === "Opphold" ? "zero" : ""}">${amt}</div>${CHEV}</summary>
         <div class="sdet">${snowDetail(d, t0)}</div></details>`;
     });
   const more = rowsHtml.slice(6), moreCm = days.slice(6).reduce((a, d) => a + (d.snow ? d.snow.avg : 0), 0), moreMm = days.slice(6).reduce((a, d) => a + (d.precip ? d.precip.avg : 0), 0);
   $("snowDays").innerHTML = (any ? "" : `<p class="note" style="padding-bottom:6px">Ingen av kildene venter snø av betydning de neste dagene.</p>`) +
     rowsHtml.slice(0, 6).join("") +
-    (more.length ? `<details class="smore" id="snowMore"${snowMoreOpen ? " open" : ""}><summary><span>${snowMoreOpen ? "Skjul" : "Vis"} ${more.length} dager til</span>
-      <span class="c">${moreCm >= 0.1 ? f1(moreCm) + " cm snø" : moreMm >= 0.2 ? f1(moreMm) + " mm" : "0"}</span>${CHEV}</summary>${more.join("")}</details>` : "");
+    (more.length ? `<details class="smore" id="snowMore"${snowMoreOpen ? " open" : ""}><summary><span>${snowMoreOpen ? "Skjul" : "Vis"} ${more.length} dager til</span>${CHEV}</summary>${more.join("")}</details>` : "");
   const sm = $("snowMore");
   if (sm) sm.addEventListener("toggle", () => { snowMoreOpen = sm.open; sm.querySelector("summary span").textContent = (sm.open ? "Skjul " : "Vis ") + more.length + " dager til"; });
   $("snowDays").querySelectorAll("details.sday").forEach(el => el.addEventListener("toggle", () => { el.open ? snowOpen.add(el.dataset.day) : snowOpen.delete(el.dataset.day); }));
@@ -1294,9 +1351,10 @@ function renderDays(days) {
   $("days").innerHTML = days.map(d => `
     <div class="day">
       <div class="d">${d.date.toDateString() === today ? "I dag" : cap(d.date.toLocaleDateString("nb-NO", { weekday: "long" }))}</div>
-      <div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
-      <div class="w">${d.wind ? ARROW(d.dir) + f0(d.wind.avg) + " m/s" : "–"}</div>
+      ${(() => { const x = symDay(d.date) || symFromPrecip(d.precip, d.snow); return `<div class="i"${x ? ` role="img" aria-label="${esc(x.txt)}" title="${esc(x.txt)}"` : ""}>${x ? x.icon : ""}</div>`; })()}
       <div class="t"><span class="${tclass(d.tmax.avg)}">${f0(d.tmax.avg)}°</span> <span class="muted">/</span> <span class="${tclass(d.tmin.avg)}">${f0(d.tmin.avg)}°</span></div>
+      <div class="pw"><div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
+      <div class="w">${d.wind ? ARROW(d.dir) + f0(d.wind.avg) + " m/s" : "–"}</div></div>
     </div>`).join("") || `<div class="muted">Ingen dagsdata.</div>`;
 }
 
@@ -1472,7 +1530,7 @@ async function ipFallback(userAsked) {
   else { renderPlace(); if (userAsked) load(); }
 }
 function locate(userAsked, retry) {
-  if (!navigator.geolocation) { geoFailed = true; showNotice("Nettleseren gir ikke posisjon. Viser omtrentlig sted ut fra nettverket.", true); ipFallback(userAsked); return; }
+  if (!navigator.geolocation) { geoFailed = true; showNotice("Nettleseren gir ikke posisjon, så stedet er omtrentlig.", true, locationHelp()); ipFallback(userAsked); return; }
   if (!window.isSecureContext) { showNotice("Posisjon virker bare når appen åpnes fra https://seriksso-maker.github.io/vaerappen/brattskog/.", true); }
   const btn = $("geoBtn"); btn.classList.add("spin");
   if (!place || place.gps) $("placeSub").textContent = "Finner posisjonen din …";
@@ -1489,8 +1547,8 @@ function locate(userAsked, retry) {
     // Tidsavbrudd eller ingen posisjon: prøv én gang til med GPS, som kan ta litt lenger tid.
     if (err.code !== 1 && !retry) { locate(userAsked, true); return; }
     btn.classList.remove("spin"); geoFailed = true;
-    if (err.code === 1) showNotice("Appen får ikke se posisjonen din, så den viser et omtrentlig sted ut fra nettverket. " + locationHelp(), true);
-    else showNotice("Telefonen fant ikke posisjonen din, så appen viser et omtrentlig sted ut fra nettverket. Sjekk at Posisjon er slått på, og velg «Bruk min posisjon» i menyen (☰ øverst) for å prøve igjen.", true);
+    if (err.code === 1) showNotice("Appen får ikke bruke posisjonen din, så stedet er omtrentlig.", true, locationHelp());
+    else showNotice("Telefonen fant ikke posisjonen din, så stedet er omtrentlig.", true, "Sjekk at Posisjon er slått på, og velg «Bruk min posisjon» i menyen (☰ øverst) for å prøve igjen.");
     // Fant ikke GPS i tide: vis omtrentlig sted, men fortsett å lytte etter GPS og bytt når den kommer.
     ipFallback(userAsked).then(() => { if (err.code !== 1) startFollow(); });
   // Alltid GPS (ikke bare mobilnettet, som kan bomme med mange mil på hytta). Andre forsøk venter lenger på GPS.
