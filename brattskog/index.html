@@ -464,10 +464,13 @@ footer a { color: var(--accent); }
     <div class="chart-wrap" id="chartWrap"></div>
   </section>
 
-  <section class="card">
-    <h2>De neste dagene</h2>
+  <details class="card srcbox" id="daysBox">
+    <summary>
+      <span><h2>De neste dagene</h2><span class="muted small" id="daysSum">Henter …</span></span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </summary>
     <div class="days" id="days"></div>
-  </section>
+  </details>
 
   <details class="card srcbox" id="logBox">
     <summary>
@@ -528,7 +531,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 73; // øk ved hver publisering, og i version.json
+const BUILD = 74; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1373,6 +1376,8 @@ function renderDays(days) {
       <div class="pw"><div class="p">${d.precip ? f1(d.precip.avg) + " mm" : "–"}</div>
       <div class="w">${d.wind ? ARROW(d.dir) + f0(d.wind.avg) + " m/s" : "–"}</div></div>
     </div>`).join("") || `<div class="muted">Ingen dagsdata.</div>`;
+  const nx = days.find(d => d.date.toDateString() !== today);
+  $("daysSum").textContent = !days.length ? "Ingen dagsdata" : (nx ? `I morgen: ${(daySym(nx) || {}).icon || ""} ${f0(nx.tmax.avg)}° / ${f0(nx.tmin.avg)}°`.replace(/  +/g, " ") + " · " : "") + `${days.length} dager`;
 }
 
 function renderChart(rows) {
@@ -1784,6 +1789,8 @@ if (location.hash === "#kart") try { history.replaceState(null, "", location.pat
 
 const PFX = "brattskog.";
 $("precipBox").open = store.get(PFX + "precipOpen", false);
+$("daysBox").open = store.get(PFX + "daysOpen", false);
+$("daysBox").addEventListener("toggle", () => store.set(PFX + "daysOpen", $("daysBox").open));
 $("precipBox").addEventListener("toggle", () => store.set(PFX + "precipOpen", $("precipBox").open));
 /* ---------- Værlogg: været på ett fast sted (f.eks. hytta) dag for dag, bakover i tid ----------
    Hentes fra Open-Meteo sitt værarkiv (ERA5) og de siste dagenes modelldata, så loggen er komplett
