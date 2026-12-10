@@ -245,28 +245,44 @@ function concat(...a) { const out = new Uint8Array(a.reduce((n, x) => n + x.leng
 function b64u(u8) { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function unb64u(str) { const s = atob(str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4)); return Uint8Array.from(s, c => c.charCodeAt(0)); }
 
+// Én fornyelse om gangen per instans, så to samtidige oppslag ikke bruker samme refresh token
+// (Netatmo bytter den ved hver fornyelse, og da kan den lagrede bli ugyldig).
+let refreshing = null;
 async function accessToken(env, force) {
   const saved = force ? null : await env.TOKENS.get("access", "json");
   if (saved && saved.expires > Date.now() + 60000) return saved.token;
+  if (!refreshing) refreshing = renewToken(env).finally(() => { refreshing = null; });
+  return refreshing;
+}
 
-  const refresh = (await env.TOKENS.get("refresh")) || env.NETATMO_REFRESH_TOKEN;
-  if (!refresh) throw new Error("Mangler NETATMO_REFRESH_TOKEN");
-  const r = await fetch("https://api.netatmo.com/oauth2/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: refresh,
-      client_id: env.NETATMO_CLIENT_ID,
-      client_secret: env.NETATMO_CLIENT_SECRET,
-    }),
-  });
-  const j = await r.json();
-  if (!r.ok || !j.access_token) throw new Error("Netatmo-innlogging feilet: " + (j.error || r.status));
-  // Netatmo gir ny refresh token ved hver fornyelse; den gamle slutter å virke.
-  if (j.refresh_token) await env.TOKENS.put("refresh", j.refresh_token);
-  await env.TOKENS.put("access", JSON.stringify({ token: j.access_token, expires: Date.now() + (j.expires_in || 10800) * 1000 }));
-  return j.access_token;
+async function renewToken(env) {
+  const stored = await env.TOKENS.get("refresh");
+  // Prøv den lagrede først. Virker den ikke, prøv den som står under Settings → Variables and Secrets,
+  // så holder det å lime inn en ny token der hvis innloggingen har gått ut.
+  const candidates = [...new Set([stored, env.NETATMO_REFRESH_TOKEN].filter(Boolean))];
+  if (!candidates.length) throw new Error("Mangler NETATMO_REFRESH_TOKEN");
+  let lastErr = "";
+  for (const refresh of candidates) {
+    const r = await fetch("https://api.netatmo.com/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refresh,
+        client_id: env.NETATMO_CLIENT_ID,
+        client_secret: env.NETATMO_CLIENT_SECRET,
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.access_token) {
+      // Netatmo gir ny refresh token ved hver fornyelse; den gamle slutter å virke.
+      await env.TOKENS.put("refresh", j.refresh_token || refresh);
+      await env.TOKENS.put("access", JSON.stringify({ token: j.access_token, expires: Date.now() + (j.expires_in || 10800) * 1000 }));
+      return j.access_token;
+    }
+    lastErr = j.error || r.status;
+  }
+  throw new Error("Netatmo-innlogging feilet: " + lastErr + (lastErr === "invalid_grant" ? " (lag ny refresh token på dev.netatmo.com)" : ""));
 }
 
 async function publicTemps(token, lat, lon, d) {
