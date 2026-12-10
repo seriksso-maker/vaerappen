@@ -61,6 +61,7 @@ export default {
     const hit = await cache.match(cacheKey);
     if (hit) return withHeaders(hit, cors);
 
+    const lastKey = `last:${rlat},${rlon},${radius}`;
     try {
       let stations = [];
       // Hvis Netatmo avviser tilgangsnøkkelen før den skulle gått ut, lag en ny og prøv én gang til.
@@ -80,8 +81,13 @@ export default {
       const result = summarize(stations, lat, lon, radius);
       const res = json(result, 200, { "Cache-Control": `public, max-age=${CACHE_SECONDS}` });
       ctx.waitUntil(cache.put(cacheKey, res.clone()));
+      // Husk siste gode svar i 6 timer, til bruk når Netatmo er nede.
+      if (result.count) ctx.waitUntil(env.TOKENS.put(lastKey, JSON.stringify({ at: Date.now(), result }), { expirationTtl: 6 * 3600 }).catch(() => {}));
       return withHeaders(res, cors);
     } catch (e) {
+      // Netatmo nede (f.eks. 503): gi siste kjente svar for området i stedet for en feil.
+      const last = await env.TOKENS.get(lastKey, "json").catch(() => null);
+      if (last && last.result) return json({ ...last.result, stale: true, staleAt: last.at, error_now: String(e.message || e) }, 200, cors);
       return json({ error: String(e.message || e) }, 502, cors);
     }
   },
@@ -291,8 +297,14 @@ async function publicTemps(token, lat, lon, d) {
     lat_sw: (lat - d).toFixed(4), lon_sw: (lon - d * 2).toFixed(4),
     required_data: "temperature", filter: "true",
   });
-  const r = await fetch("https://api.netatmo.com/api/getpublicdata?" + q, { headers: { Authorization: "Bearer " + token } });
-  const j = await r.json();
+  let r;
+  // Netatmo svarer iblant 502/503 en kort stund; prøv én gang til etter et lite øyeblikk.
+  for (let i = 0; i < 2; i++) {
+    r = await fetch("https://api.netatmo.com/api/getpublicdata?" + q, { headers: { Authorization: "Bearer " + token } });
+    if (r.status < 500 || i) break;
+    await new Promise(ok => setTimeout(ok, 1500));
+  }
+  const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error("Netatmo svarte " + r.status + (j.error && j.error.message ? ": " + j.error.message : ""));
   return parseStations(j.body || []);
 }
