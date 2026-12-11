@@ -58,3 +58,12 @@ Samme tjeneste henter snødybde for akkurat punktet fra NVE (seNorge, samme som 
 3. Sjekk: åpne `https://netatmo-vaer.seriksso.workers.dev/snow?lat=61.32&lon=12.27`. Du skal få noe som `{"source":"NVE seNorge","depth":31,...}`.
 
 Til dette er gjort viser appene bare svenske SMHI-målinger, og bare når stasjonen er under 40 km unna.
+
+## 6. Hvis Netatmo slutter å virke
+
+Åpne `https://netatmo-vaer.seriksso.workers.dev/?lat=61.32&lon=12.27`. Står det `Netatmo-innlogging feilet: invalid_grant`, har innloggingen gått ut:
+
+1. Gå til https://dev.netatmo.com → **My apps** → appen din → **Token generator**. Velg **read_station**, trykk **Generate token** og godkjenn. Kopier **refresh token**.
+2. I Cloudflare: workeren `netatmo-vaer` → **Settings → Variables and Secrets** → rediger `NETATMO_REFRESH_TOKEN`, lim inn den nye og lagre.
+3. Lim inn nyeste `worker.js` (**Edit code**, slett alt, lim inn, **Deploy**) hvis du ikke har gjort det etter desember 2026. Den nye versjonen prøver selv den nye nøkkelen når den gamle er ugyldig.
+4. Åpne lenken over igjen. Nå skal du se `"count"` og `"median"`.
