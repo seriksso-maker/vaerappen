@@ -74,7 +74,8 @@ Appene melder fra til tjenesten hver gang de åpnes (eller hentes fram igjen ett
 
 1. Åpne tjenesten `netatmo-vaer` i Cloudflare → **Edit code**.
 2. Merk alt (Ctrl+A), lim inn hele den nye `worker.js` fra denne mappen, og trykk **Deploy**.
-3. Åpne oversikten: `https://netatmo-vaer.seriksso.workers.dev/stats`. Legg den gjerne til som bokmerke.
+3. Sett et passord: **Settings → Variables and Secrets → Add**, type *Secret*, navn `STATS_KEY`, og skriv et passord du finner på selv. Lagre.
+4. Åpne oversikten: `https://netatmo-vaer.seriksso.workers.dev/stats` og skriv inn passordet. Etterpå står passordet i adressen (`?key=…`), så du kan lagre den som bokmerke og slippe å skrive det igjen. Ikke del den adressen med andre.
 
 Oversikten viser besøk og enheter for i dag, siste 7 og siste 30 dager, og en tabell dag for dag for Sjekk været, Brattskog-vær og TUVær. Tallene lagres i KV-området `TOKENS` og slettes etter 400 dager.
 

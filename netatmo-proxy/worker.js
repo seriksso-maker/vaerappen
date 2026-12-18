@@ -25,6 +25,7 @@
 // Besøkstelling (uten informasjonskapsler og uten å lagre noe om den enkelte):
 //   POST /hit    { app, src, new }   appen melder fra når den åpnes (app: sjekk|brattskog|fjellvaer, src: android|web,
 //                                    new: 1 hvis det er første åpning i dag på denne enheten)
+//   Oversikten krever passord: secret STATS_KEY i Cloudflare, og ?key=PASSORD i adressen (eller skriv det inn på siden).
 //   GET  /stats  -> enkel oversiktsside med besøk og enheter per app og dag (siste 30 dager)
 //   GET  /stats?format=json -> samme tall som JSON
 //   Lagres i KV TOKENS som stats:ÅÅÅÅ-MM-DD = { sjekk: {visits, users, android, web}, ... }, slettes etter 400 dager.
@@ -412,10 +413,33 @@ async function readStats(env) {
   return uniq.map((d, i) => ({ date: d, apps: vals[i] || {} }));
 }
 
+function statsLogin(msg, status) {
+  const html = `<!DOCTYPE html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Besøk på værappene</title><style>
+:root{color-scheme:light dark}body{font:17px/1.45 system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #999;width:100%;box-sizing:border-box;margin-top:8px}
+button{background:#2f7de1;color:#fff;border:0}</style></head><body>
+<h1>Besøk på værappene</h1><p>${msg}</p>
+<form method="get" action="/stats"><input type="password" name="key" placeholder="Passord" autocomplete="current-password" autofocus><button>Vis</button></form>
+</body></html>`;
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+function sameText(a, b) {
+  a = String(a); b = String(b);
+  let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+
 async function statsRoute(url, env) {
+  const key = url.searchParams.get("key");
+  if (!env.STATS_KEY) return statsLogin("Oversikten er låst til du har lagt inn hemmeligheten <b>STATS_KEY</b> i Cloudflare.", 503);
+  if (!key) return statsLogin("Skriv inn passordet.", 401);
+  if (!sameText(key, env.STATS_KEY)) return statsLogin("Feil passord. Prøv igjen.", 401);
   const rows = await readStats(env);
   if (url.searchParams.get("format") === "json") {
-    return json({ apps: STATS_APPS, days: rows }, 200, { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+    return json({ apps: STATS_APPS, days: rows }, 200, { "Cache-Control": "no-store" });
   }
   const ids = Object.keys(STATS_APPS);
   const sum = (list, id, f) => list.reduce((n, r) => n + ((r.apps[id] || {})[f] || 0), 0);
@@ -442,7 +466,7 @@ async function statsRoute(url, env) {
   }).join("");
 
   const html = `<!DOCTYPE html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Besøk på værappene</title><style>
+<meta name="robots" content="noindex"><title>Besøk på værappene</title><style>
 :root{color-scheme:light dark;--bg:#f4f6f9;--fg:#1b2430;--card:#fff;--muted:#66707d;--line:#e2e6ec}
 @media(prefers-color-scheme:dark){:root{--bg:#11161d;--fg:#e8edf3;--card:#1a212b;--muted:#98a3b1;--line:#2a333f}}
 body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
