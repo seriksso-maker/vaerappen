@@ -1,6 +1,6 @@
 {
   "name": "FjellVær",
-  "short_name": "FjellVær",
+  "short_name": "TUVær",
   "description": "Snittet av værvarslene fra Yr, SMHI, ECMWF og flere, der du er.",
   "lang": "nb",
   "start_url": "./",
