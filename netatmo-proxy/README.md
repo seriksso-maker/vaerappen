@@ -67,3 +67,15 @@ Til dette er gjort viser appene bare svenske SMHI-målinger, og bare når stasjo
 2. I Cloudflare: workeren `netatmo-vaer` → **Settings → Variables and Secrets** → rediger `NETATMO_REFRESH_TOKEN`, lim inn den nye og lagre.
 3. Lim inn nyeste `worker.js` (**Edit code**, slett alt, lim inn, **Deploy**) hvis du ikke har gjort det etter desember 2026. Den nye versjonen prøver selv den nye nøkkelen når den gamle er ugyldig.
 4. Åpne lenken over igjen. Nå skal du se `"count"` og `"median"`.
+
+## 7. Telle besøk på appene
+
+Appene melder fra til tjenesten hver gang de åpnes (eller hentes fram igjen etter mer enn 30 minutter). Det sendes bare hvilken app det er, om det er Android-appen eller nettleseren, og om det er første gang i dag på den enheten. Ingen informasjonskapsler, ingen posisjon og ingen ID.
+
+1. Åpne tjenesten `netatmo-vaer` i Cloudflare → **Edit code**.
+2. Merk alt (Ctrl+A), lim inn hele den nye `worker.js` fra denne mappen, og trykk **Deploy**.
+3. Åpne oversikten: `https://netatmo-vaer.seriksso.workers.dev/stats`. Legg den gjerne til som bokmerke.
+
+Oversikten viser besøk og enheter for i dag, siste 7 og siste 30 dager, og en tabell dag for dag for Sjekk været, Brattskog-vær og TUVær. Tallene lagres i KV-området `TOKENS` og slettes etter 400 dager.
+
+Gratisplanen hos Cloudflare tillater 1000 lagringer i KV per døgn. Hvert besøk bruker én, så telleren holder til rundt 900 besøk om dagen til sammen. Blir det flere, stopper bare tellingen for resten av døgnet; appene virker som før.

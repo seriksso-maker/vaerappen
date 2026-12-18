@@ -547,7 +547,7 @@ footer a { color: var(--accent); }
 
 <script>
 "use strict";
-const BUILD = 78; // øk ved hver publisering, og i version.json
+const BUILD = 79; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -2001,6 +2001,20 @@ $("build").textContent = BUILD; $("build2").textContent = BUILD;
 if ($("splashVer")) $("splashVer").textContent = `Versjon 2.${BUILD}`;
 checkUpdate();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); });
+
+/* ---------- Besøkstelling: bare antall per app og dag, ingen informasjonskapsler ---------- */
+// Et besøk = appen åpnes, eller hentes fram igjen etter mer enn 30 min. "new" = første besøk i dag på denne enheten.
+function countVisit() {
+  if (location.protocol !== "https:") return;
+  const key = PFX + "visit", now = Date.now(), today = new Date().toDateString();
+  const last = store.get(key, {});
+  if (last.t && now - last.t < 30 * 60e3) { store.set(key, { t: now, d: last.d }); return; }
+  store.set(key, { t: now, d: today });
+  const body = JSON.stringify({ app: "brattskog", src: window.AndroidApp ? "android" : "web", new: last.d !== today ? 1 : 0 });
+  try { fetch(NETATMO_URL + "hit", { method: "POST", body, mode: "no-cors", keepalive: true }).catch(() => {}); } catch {}
+}
+countVisit();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") countVisit(); });
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
