@@ -6,6 +6,7 @@ on:
       - "android/**"
       - "icon-maskable-512.png"
       - "brattskog/icon-maskable-512.png"
+      - "fjellvaer/icon-maskable-512.png"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -45,6 +46,7 @@ jobs:
           mkdir -p ut
           cp android/app/build/outputs/apk/sjekkvaeret/release/app-sjekkvaeret-release.apk ut/SjekkVaeret.apk
           cp android/app/build/outputs/apk/brattskog/release/app-brattskog-release.apk ut/BrattskogVaer.apk
+          cp android/app/build/outputs/apk/fjellvaer/release/app-fjellvaer-release.apk ut/FjellVaer.apk
           ls -la ut
 
       - uses: actions/upload-artifact@v4
@@ -59,7 +61,7 @@ jobs:
           tag_name: android-${{ github.run_number }}
           name: Android-app, bygg ${{ github.run_number }}
           body: |
-            Sjekk været og Brattskog-vær for Android, med widget for hjemskjermen.
-            Last ned SjekkVaeret.apk og/eller BrattskogVaer.apk på telefonen og åpne filen for å installere.
+            Sjekk været, Brattskog-vær og FjellVær for Android, med widget for hjemskjermen.
+            Last ned SjekkVaeret.apk, BrattskogVaer.apk eller FjellVaer.apk på telefonen og åpne filen for å installere.
           make_latest: "true"
           files: ut/*.apk

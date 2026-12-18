@@ -20,7 +20,10 @@ public final class Updater {
     static class Release { int build; String url; }
 
     static String apkName() {
-        return BuildConfig.APPLICATION_ID.endsWith("brattskog") ? "BrattskogVaer.apk" : "SjekkVaeret.apk";
+        String id = BuildConfig.APPLICATION_ID;
+        if (id.endsWith("brattskog")) return "BrattskogVaer.apk";
+        if (id.endsWith("fjellvaer")) return "FjellVaer.apk";
+        return "SjekkVaeret.apk";
     }
 
     /**

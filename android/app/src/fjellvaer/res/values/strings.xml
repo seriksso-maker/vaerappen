@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">FjellVær</string>
+    <string name="w_small">FjellVær – liten</string>
+    <string name="w_wide">FjellVær – bred</string>
+    <string name="w_large">FjellVær – stor</string>
+    <!-- Bakgrunn rundt app-ikonet: samme blåfarge som logoen -->
+    <color name="icon_bg">#015ebf</color>
+</resources>
