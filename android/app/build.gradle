@@ -53,6 +53,13 @@ android {
             buildConfigField "String", "APP_PATH", '"/vaerappen/brattskog/"'
             buildConfigField "String", "APP_NAME", '"Brattskog-vær"'
         }
+        fjellvaer {
+            dimension "app"
+            applicationId "no.grotbekklia.fjellvaer"
+            buildConfigField "String", "APP_URL", '"https://seriksso-maker.github.io/vaerappen/fjellvaer/"'
+            buildConfigField "String", "APP_PATH", '"/vaerappen/fjellvaer/"'
+            buildConfigField "String", "APP_NAME", '"FjellVær"'
+        }
     }
 
     // App-ikonet hentes fra nettappens ikon (icon-maskable-512.png) ved hver bygging,
@@ -60,6 +67,7 @@ android {
     sourceSets {
         sjekkvaeret.res.srcDirs += "$buildDir/genicons/sjekkvaeret"
         brattskog.res.srcDirs += "$buildDir/genicons/brattskog"
+        fjellvaer.res.srcDirs += "$buildDir/genicons/fjellvaer"
     }
 
     buildTypes {
@@ -78,7 +86,7 @@ android {
     }
 }
 
-def iconSrc = [sjekkvaeret: "../../icon-maskable-512.png", brattskog: "../../brattskog/icon-maskable-512.png"]
+def iconSrc = [sjekkvaeret: "../../icon-maskable-512.png", brattskog: "../../brattskog/icon-maskable-512.png", fjellvaer: "../../fjellvaer/icon-maskable-512.png"]
 iconSrc.each { flavor, path ->
     def t = tasks.register("copyIcon_" + flavor, Copy) {
         from(file(path)) { rename { "ic_launcher_full.png" } }
