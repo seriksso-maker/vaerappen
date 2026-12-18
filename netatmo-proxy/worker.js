@@ -21,6 +21,13 @@
 // Snødybde i Norge (NVE seNorge, beregnet for punktet ut fra målinger og vær, 1 km rutenett):
 //   GET /snow?lat=61.3&lon=12.26  ->  { source, depth (cm), date, series: [{d, cm}] }  eller { depth: null } utenfor Norge
 //   Cron-trigger (f.eks. hver time) sjekker varselet for hvert abonnement og sender ved mye snø eller sterk kulde.
+//
+// Besøkstelling (uten informasjonskapsler og uten å lagre noe om den enkelte):
+//   POST /hit    { app, src, new }   appen melder fra når den åpnes (app: sjekk|brattskog|fjellvaer, src: android|web,
+//                                    new: 1 hvis det er første åpning i dag på denne enheten)
+//   GET  /stats  -> enkel oversiktsside med besøk og enheter per app og dag (siste 30 dager)
+//   GET  /stats?format=json -> samme tall som JSON
+//   Lagres i KV TOKENS som stats:ÅÅÅÅ-MM-DD = { sjekk: {visits, users, android, web}, ... }, slettes etter 400 dager.
 
 const ALLOWED_ORIGINS = ["https://seriksso-maker.github.io"];
 const CACHE_SECONDS = 600; // samme punkt hentes høyst hvert 10. minutt
@@ -38,6 +45,14 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/push/")) {
       try { return await pushRoute(request, url, env, cors); }
+      catch (e) { return json({ error: String(e.message || e) }, 500, cors); }
+    }
+    if (url.pathname === "/hit") {
+      if (request.method === "POST" && ALLOWED_ORIGINS.includes(origin)) ctx.waitUntil(countHit(request, env).catch(() => {}));
+      return new Response(null, { status: 204, headers: cors });
+    }
+    if (url.pathname === "/stats") {
+      try { return await statsRoute(url, env); }
       catch (e) { return json({ error: String(e.message || e) }, 500, cors); }
     }
     if (request.method !== "GET") return json({ error: "Bare GET" }, 405, cors);
@@ -364,6 +379,95 @@ function withHeaders(res, headers) {
   const r = new Response(res.body, res);
   for (const [k, v] of Object.entries(headers)) r.headers.set(k, v);
   return r;
+}
+
+/* ---------- Besøkstelling ---------- */
+const STATS_APPS = { sjekk: "Sjekk været", brattskog: "Brattskog-vær", fjellvaer: "TUVær (FjellVær)" };
+const STATS_DAYS = 30;
+
+// Dato i norsk tid, f.eks. "2026-12-18".
+function osloDate(ms = Date.now()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+}
+
+async function countHit(request, env) {
+  let b = {};
+  try { b = JSON.parse(await request.text()); } catch {}
+  const app = String(b.app || "");
+  if (!STATS_APPS[app]) return;
+  const key = "stats:" + osloDate();
+  const day = (await env.TOKENS.get(key, "json")) || {};
+  const a = day[app] || (day[app] = { visits: 0, users: 0, android: 0, web: 0 });
+  a.visits++;
+  if (b.new) a.users++;
+  if (b.src === "android") a.android++; else a.web++;
+  await env.TOKENS.put(key, JSON.stringify(day), { expirationTtl: 400 * 86400 });
+}
+
+async function readStats(env) {
+  const days = [];
+  for (let i = 0; i < STATS_DAYS; i++) days.push(osloDate(Date.now() - i * 86400e3));
+  const uniq = [...new Set(days)];
+  const vals = await Promise.all(uniq.map(d => env.TOKENS.get("stats:" + d, "json").catch(() => null)));
+  return uniq.map((d, i) => ({ date: d, apps: vals[i] || {} }));
+}
+
+async function statsRoute(url, env) {
+  const rows = await readStats(env);
+  if (url.searchParams.get("format") === "json") {
+    return json({ apps: STATS_APPS, days: rows }, 200, { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" });
+  }
+  const ids = Object.keys(STATS_APPS);
+  const sum = (list, id, f) => list.reduce((n, r) => n + ((r.apps[id] || {})[f] || 0), 0);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const nb = n => n.toLocaleString("nb-NO");
+  const wd = d => new Date(d + "T12:00:00Z").toLocaleDateString("nb-NO", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const week = rows.slice(0, 7);
+  const max = Math.max(1, ...rows.map(r => ids.reduce((n, id) => n + ((r.apps[id] || {}).visits || 0), 0)));
+  const colors = { sjekk: "#2f7de1", brattskog: "#e07b24", fjellvaer: "#2e9e5b" };
+
+  const cards = ids.map(id => `
+    <div class="card"><h2><span class="dot" style="background:${colors[id]}"></span>${esc(STATS_APPS[id])}</h2>
+      <table class="kv">
+        <tr><td>I dag</td><td><b>${nb(sum(rows.slice(0, 1), id, "visits"))}</b> besøk</td><td>${nb(sum(rows.slice(0, 1), id, "users"))} enheter</td></tr>
+        <tr><td>Siste 7 dager</td><td><b>${nb(sum(week, id, "visits"))}</b> besøk</td><td>${nb(Math.round(sum(week, id, "users") / week.length))} enheter/dag</td></tr>
+        <tr><td>Siste 30 dager</td><td><b>${nb(sum(rows, id, "visits"))}</b> besøk</td><td>${nb(Math.round(sum(rows, id, "users") / rows.length))} enheter/dag</td></tr>
+        <tr><td>Fra Android-appen</td><td colspan="2">${nb(sum(rows, id, "android"))} av ${nb(sum(rows, id, "visits"))} besøk (30 dager)</td></tr>
+      </table></div>`).join("");
+
+  const daily = rows.map(r => {
+    const bar = ids.map(id => { const v = (r.apps[id] || {}).visits || 0; return v ? `<span style="width:${(v / max * 100).toFixed(1)}%;background:${colors[id]}"></span>` : ""; }).join("");
+    const cells = ids.map(id => { const a = r.apps[id] || {}; return `<td>${nb(a.visits || 0)}<small> / ${nb(a.users || 0)}</small></td>`; }).join("");
+    return `<tr><td class="d">${wd(r.date)}</td>${cells}<td class="barc"><div class="bar">${bar}</div></td></tr>`;
+  }).join("");
+
+  const html = `<!DOCTYPE html><html lang="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Besøk på værappene</title><style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--fg:#1b2430;--card:#fff;--muted:#66707d;--line:#e2e6ec}
+@media(prefers-color-scheme:dark){:root{--bg:#11161d;--fg:#e8edf3;--card:#1a212b;--muted:#98a3b1;--line:#2a333f}}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:.2em 0}h2{font-size:1.05rem;margin:0 0 .5em;display:flex;align-items:center;gap:.5em}
+p.sub{color:var(--muted);margin:0 0 1em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+table{border-collapse:collapse;width:100%}td,th{padding:5px 6px;text-align:left;vertical-align:middle}
+.kv td:first-child{color:var(--muted);width:34%}.kv td:nth-child(2){white-space:nowrap}
+.days th{font-size:.85rem;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line)}
+.days td{border-bottom:1px solid var(--line);white-space:nowrap}.days td.d{color:var(--muted)}
+small{color:var(--muted)}.barc{width:30%}.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line)}
+.bar span{display:block;height:100%}
+@media(max-width:520px){.barc{display:none}}
+</style></head><body><main>
+<h1>Besøk på værappene</h1>
+<p class="sub">Oppdatert ${esc(new Date().toLocaleString("nb-NO", { timeZone: "Europe/Oslo", dateStyle: "medium", timeStyle: "short" }))}. Et besøk er hver gang appen åpnes, eller hentes fram igjen etter mer enn 30 minutter. Enheter er antall telefoner og PC-er som åpnet appen den dagen.</p>
+${cards}
+<div class="card"><h2>Dag for dag</h2><table class="days">
+<tr><th>Dag</th>${ids.map(id => `<th>${esc(STATS_APPS[id])}<br><small>besøk / enheter</small></th>`).join("")}<th class="barc"></th></tr>
+${daily}</table></div>
+<p class="sub">Ingen informasjonskapsler, og ingenting lagres om den enkelte brukeren. Bare antall per dag.</p>
+</main></body></html>`;
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 /* ---------- Snødybde fra NVE (seNorge via GridTimeSeries) ---------- */
