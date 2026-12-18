@@ -48,7 +48,11 @@ export default {
       catch (e) { return json({ error: String(e.message || e) }, 500, cors); }
     }
     if (url.pathname === "/hit") {
-      if (request.method === "POST" && ALLOWED_ORIGINS.includes(origin)) ctx.waitUntil(countHit(request, env).catch(() => {}));
+      // Les innholdet før svaret sendes: Cloudflare stenger forespørselen når svaret er gitt.
+      if (request.method === "POST" && ALLOWED_ORIGINS.includes(origin)) {
+        const text = await request.text().catch(() => "");
+        ctx.waitUntil(countHit(text, env).catch(() => {}));
+      }
       return new Response(null, { status: 204, headers: cors });
     }
     if (url.pathname === "/stats") {
@@ -390,9 +394,9 @@ function osloDate(ms = Date.now()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
 
-async function countHit(request, env) {
+async function countHit(text, env) {
   let b = {};
-  try { b = JSON.parse(await request.text()); } catch {}
+  try { b = JSON.parse(text); } catch {}
   const app = String(b.app || "");
   if (!STATS_APPS[app]) return;
   const key = "stats:" + osloDate();
