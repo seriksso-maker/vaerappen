@@ -246,6 +246,15 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .wxfoot a { color: var(--accent); font-weight: 600; }
 body.noscroll { overflow: hidden; }
 
+/* Hva er nytt */
+.news { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.45); }
+.news[hidden] { display: none; }
+.news > div { width: min(420px, 100%); background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: grid; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.news h2 { font-family: var(--display); font-size: 1.2rem; margin: 0; }
+.news p { margin: 0; line-height: 1.45; }
+.news p svg { width: 1.2em; height: 1.2em; vertical-align: -.25em; color: var(--accent); }
+.news button { justify-self: end; font: inherit; font-weight: 600; padding: 10px 22px; border-radius: 12px; border: 0; background: var(--accent); color: var(--bg); cursor: pointer; }
+
 /* Webkamera */
 .place h1 .camic { width: 19px; height: 19px; margin-left: 4px; color: var(--accent); flex: none; }
 .cambody { flex: 1; overflow-y: auto; padding: 12px; display: grid; align-content: start; gap: 10px; }
@@ -558,6 +567,7 @@ footer a { color: var(--accent); }
   <div class="wxfoot"><span>Kart og varsel fra Windy.com (ECMWF). Trykk ▶ nederst for å se været framover.</span>
     <a id="wxGmaps" target="_blank" rel="noopener">Åpne i Google Maps</a></div>
 </div>
+<div class="news" id="news" hidden role="dialog" aria-modal="true" aria-labelledby="newsTitle"><div><h2 id="newsTitle">Hva er nytt</h2><div id="newsText"></div><button type="button" id="newsOk">OK</button></div></div>
 <div class="wxmap" id="camView" hidden role="dialog" aria-modal="true" aria-labelledby="camTitle">
   <div class="wxbar">
     <div class="wxhead"><b id="camTitle">Webkamera</b><button type="button" class="wxclose" id="camClose" aria-label="Lukk webkamera">✕</button></div>
@@ -1937,6 +1947,16 @@ $("camClose").onclick = () => closeCam(false);
 window.addEventListener("popstate", () => closeCam(true));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeCam(false); });
 if (location.hash === "#kamera") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+
+/* ---------- Hva er nytt: vises én gang etter en oppdatering med nyheter ---------- */
+const NEWS = { build: 79, text: `<p>Ved siden av kartikonet øverst på siden er det nå en kameraknapp ${CAMIC}.</p><p>Trykk på den, så finner appen det nærmeste webkameraet og viser bildet derfra.</p>` };
+setTimeout(() => { // etter at PFX er satt
+  const key = PFX + "newsSeen";
+  if (store.get(key, 0) >= NEWS.build) return;
+  $("newsTitle").textContent = `Hva er nytt i versjon 2.${BUILD}`;
+  $("newsText").innerHTML = NEWS.text; $("news").hidden = false;
+  $("newsOk").onclick = () => { store.set(key, NEWS.build); $("news").hidden = true; };
+}, 0);
 
 const PFX = "snitt.";
 $("precipBox").open = store.get(PFX + "precipOpen", false);
