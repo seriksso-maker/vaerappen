@@ -246,6 +246,20 @@ svg.chart text { fill: var(--muted); font: 11px var(--body); }
 .wxfoot a { color: var(--accent); font-weight: 600; }
 body.noscroll { overflow: hidden; }
 
+/* Webkamera */
+.place h1 .camic { width: 19px; height: 19px; margin-left: 4px; color: var(--accent); flex: none; }
+.cambody { flex: 1; overflow-y: auto; padding: 12px; display: grid; align-content: start; gap: 10px; }
+.camimg { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); min-height: 120px; }
+.camcap { display: grid; gap: 2px; }
+.camcap b { font-size: 1.05em; }
+.camcap span { font-size: .85em; color: var(--muted); }
+.camlist { display: grid; gap: 6px; }
+.camlist h3 { font-size: .9em; color: var(--muted); font-weight: 600; margin: 6px 0 0; }
+.camlist button { display: flex; justify-content: space-between; gap: 10px; width: 100%; font: inherit; font-size: .95em; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; }
+.camlist button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.camlist button span:last-child { flex: none; color: var(--muted); }
+.cammsg { color: var(--muted); }
+
 /* Værlogg */
 :root { --note: #d9822b; }
 .login { display: grid; gap: 12px; }
@@ -527,7 +541,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Været som har vært: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Været som har vært: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Webkamera: Statens vegvesen (NLOD) · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
     </div>
   </details>
 
@@ -544,10 +558,18 @@ footer a { color: var(--accent); }
   <div class="wxfoot"><span>Kart og varsel fra Windy.com (ECMWF). Trykk ▶ nederst for å se været framover.</span>
     <a id="wxGmaps" target="_blank" rel="noopener">Åpne i Google Maps</a></div>
 </div>
+<div class="wxmap" id="camView" hidden role="dialog" aria-modal="true" aria-labelledby="camTitle">
+  <div class="wxbar">
+    <div class="wxhead"><b id="camTitle">Webkamera</b><button type="button" class="wxclose" id="camClose" aria-label="Lukk webkamera">✕</button></div>
+  </div>
+  <div class="cambody" id="camBody"></div>
+  <div class="wxfoot"><span>Bilder fra Statens vegvesen. Oppdateres hvert minutt.</span>
+    <a id="camMore" target="_blank" rel="noopener">Flere kameraer (Windy)</a></div>
+</div>
 
 <script>
 "use strict";
-const BUILD = 79; // øk ved hver publisering, og i version.json
+const BUILD = 80; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1121,12 +1143,13 @@ function toAndroid(temp, snow) {
 }
 
 const MAPIC = '<svg class="mapic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>';
+const CAMIC = '<svg class="camic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 8a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M17 10.5l5-3v9l-5-3z"/></svg>';
 function renderPlace() {
   if (!place) return;
   toAndroid();
   // Trykk på stedsnavnet åpner et værkart for stedet.
-  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="#kart" title="Vis værkart">${esc(place.name)}</a>` + `<a href="#kart" class="mapbtn" aria-label="Vis værkart" title="Vis værkart">${MAPIC}</a>`;
-  $("placeName").querySelectorAll("a").forEach(a => a.onclick = e => { e.preventDefault(); openWxMap(); });
+  $("placeName").innerHTML = (place.gps ? PIN : "") + `<a class="maplink" href="#kart" title="Vis værkart">${esc(place.name)}</a>` + `<a href="#kart" class="mapbtn" aria-label="Vis værkart" title="Vis værkart">${MAPIC}</a>` + `<a href="#kamera" class="cambtn" aria-label="Vis nærmeste webkamera" title="Nærmeste webkamera">${CAMIC}</a>`;
+  $("placeName").querySelectorAll("a").forEach(a => a.onclick = e => { e.preventDefault(); if (a.classList.contains("cambtn")) openCam(); else openWxMap(); });
   $("placeSub").textContent = place.gps ? (place.detail || "Din posisjon") + (place.acc > 1500 ? ` · usikker, ± ${Math.round(place.acc / 1000)} km` : "")
     : place.approx ? (place.detail ? place.detail + " · " : "") + "omtrentlig posisjon"
     : (place.home ? "Hjem" + (place.detail ? " · " : "") : "") + (place.detail || "") + (geoFailed && !place.manual ? (place.detail ? " · " : "") + "ikke din posisjon" : "");
@@ -1836,6 +1859,84 @@ $("wxClose").onclick = () => closeWxMap(false);
 window.addEventListener("popstate", () => closeWxMap(true));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeWxMap(false); });
 if (location.hash === "#kart") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+
+/* ---------- Webkamera: nærmeste veikamera fra Statens vegvesen (åpne data, NLOD) ---------- */
+const CAM_URL = "https://ogckart-sn1.atlas.vegvesen.no/ogc/features/v1/collections/datex_3_1:CctvSimple_v2/items?f=json&limit=5000";
+const CAM_KEY = "webcams.v1", CAM_MAX_KM = 150;
+let camList = null, camSel = null, camTimer = null;
+async function loadCams() {
+  if (camList) return camList;
+  const c = store.get(CAM_KEY, null);
+  if (c && c.t > Date.now() - 864e5 && c.l && c.l.length) return camList = c.l;
+  try {
+    const r = await fetch(CAM_URL);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    const l = (j.features || []).filter(f => f.geometry && f.properties && f.properties.STILL_IMAGE_URL &&
+      f.properties.STATUS_STILL_IMAGE_AVAILABILITY === "videoOrImagesAvailable").map(f => {
+      const p = f.properties, [lo, la] = f.geometry.coordinates;
+      return { u: p.STILL_IMAGE_URL, n: p.DESCRIPTION || "Veikamera", o: p.ORIENTATION_DESCRIPTION || "", v: p.ROAD_NUMBER || "", la, lo };
+    });
+    if (!l.length) throw new Error("tom liste");
+    store.set(CAM_KEY, { t: Date.now(), l });
+    return camList = l;
+  } catch (e) {
+    if (c && c.l && c.l.length) return camList = c.l; // gammel liste er bedre enn ingen
+    throw e;
+  }
+}
+function camRoad(v) { return v ? v.replace(/^E(\d)/, "E $1").replace(/^R(\d)/, "Rv. $1").replace(/^F(\d)/, "Fv. $1") : ""; }
+function camKm(k) { return k < 10 ? k.toFixed(1).replace(".", ",") + " km" : Math.round(k) + " km"; }
+function camImgSrc(c) { return c.u + (c.u.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 60000); }
+function renderCam(near) {
+  const c = camSel, b = $("camBody");
+  const dir = c.o && c.o[0] !== "(" ? "mot " + c.o : c.o;
+  b.innerHTML = `<img class="camimg" id="camImg" alt="Webkamerabilde fra ${esc(c.n)}" src="${esc(camImgSrc(c))}">
+    <div class="camcap"><b>${esc(c.n)}${dir ? " · " + esc(dir) : ""}</b>
+    <span>${camKm(c.d)} unna${c.v ? " · " + esc(camRoad(c.v)) : ""} · <span id="camAge">hentet kl. ${new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span></span></div>
+    ${near.length > 1 ? `<div class="camlist"><h3>Kameraer i nærheten</h3>` + near.map((k, i) =>
+      `<button type="button" data-i="${i}" aria-current="${k === c}"><span>${esc(k.n)}${k.o ? (k.o[0] === "(" ? " " : " · mot ") + esc(k.o) : ""}</span><span>${camKm(k.d)}</span></button>`).join("") + `</div>` : ""}`;
+  $("camImg").onerror = () => { $("camImg").replaceWith(Object.assign(document.createElement("p"), { className: "cammsg", textContent: "Bildet fra dette kameraet kom ikke fram akkurat nå. Prøv et annet kamera i lista." })); };
+  b.querySelectorAll(".camlist button").forEach(btn => btn.onclick = () => { camSel = near[+btn.dataset.i]; renderCam(near); b.scrollTop = 0; });
+}
+function refreshCamImg() {
+  const img = $("camImg"); if (!img || !camSel) return;
+  img.src = camImgSrc(camSel);
+  const a = $("camAge"); if (a) a.textContent = "hentet kl. " + new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+}
+async function openCam() {
+  if (!place) return;
+  const p = place;
+  $("camTitle").textContent = "Webkamera · " + p.name;
+  $("camMore").href = `https://www.windy.com/-Webcams/webcams?${p.lat.toFixed(3)},${p.lon.toFixed(3)},10`;
+  $("camBody").innerHTML = `<p class="cammsg">Finner nærmeste webkamera …</p>`;
+  $("camView").hidden = false; document.body.classList.add("noscroll");
+  try { history.pushState({ cam: 1 }, "", "#kamera"); } catch {}
+  try {
+    const l = await loadCams();
+    if ($("camView").hidden) return;
+    const near = l.map(c => Object.assign({}, c, { d: kmBetween(p.lat, p.lon, c.la, c.lo) })).filter(c => c.d <= CAM_MAX_KM).sort((a, b) => a.d - b.d).slice(0, 8);
+    const seen = {}; near.forEach(c => { const k = c.n + "|" + c.o; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) c.o = (c.o ? c.o + " " : "") + "(" + seen[k] + ")"; });
+    if (!near.length) {
+      $("camBody").innerHTML = `<p class="cammsg">Fant ingen veikamera innen ${CAM_MAX_KM} km. Statens vegvesen har bare kameraer langs veiene i Norge (og noen like ved grensen). Trykk «Flere kameraer» nederst for å se andre webkameraer i området.</p>`;
+      return;
+    }
+    camSel = near[0]; renderCam(near);
+    clearInterval(camTimer); camTimer = setInterval(refreshCamImg, 60000);
+  } catch (e) {
+    $("camBody").innerHTML = `<p class="cammsg">Fikk ikke hentet lista over webkameraer (${esc(e.message)}). Sjekk nettet og prøv igjen.</p>`;
+  }
+}
+function closeCam(fromPop) {
+  if ($("camView").hidden) return;
+  $("camView").hidden = true; document.body.classList.remove("noscroll");
+  clearInterval(camTimer); camTimer = null; $("camBody").innerHTML = "";
+  if (!fromPop && location.hash === "#kamera") try { history.back(); } catch {}
+}
+$("camClose").onclick = () => closeCam(false);
+window.addEventListener("popstate", () => closeCam(true));
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeCam(false); });
+if (location.hash === "#kamera") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
 const PFX = "brattskog.";
 $("precipBox").open = store.get(PFX + "precipOpen", false);
