@@ -263,6 +263,8 @@ body.noscroll { overflow: hidden; }
 .camlist button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .camlist button span:last-child { flex: none; color: var(--muted); }
 .cammsg { color: var(--muted); }
+.cammap { height: min(42vh, 340px); min-height: 200px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; z-index: 0; }
+.cammap .leaflet-control-attribution { font-size: 10px; }
 
 /* Værlogg */
 :root { --note: #d9822b; }
@@ -562,13 +564,13 @@ footer a { color: var(--accent); }
     <div class="wxhead"><b id="camTitle">Webkamera</b><button type="button" class="wxclose" id="camClose" aria-label="Lukk webkamera">✕</button></div>
   </div>
   <div class="cambody" id="camBody"></div>
-  <div class="wxfoot"><span>Bilder fra Statens vegvesen. Oppdateres hvert minutt.</span>
+  <div class="wxfoot"><span>Bilder fra Statens vegvesen, oppdateres hvert minutt. Kart: OpenStreetMap.</span>
     <a id="camMore" target="_blank" rel="noopener">Flere kameraer (Windy)</a></div>
 </div>
 
 <script>
 "use strict";
-const BUILD = 4; // øk ved hver publisering, og i version.json
+const BUILD = 5; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1835,10 +1837,12 @@ window.addEventListener("popstate", () => closeWxMap(true));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeWxMap(false); });
 if (location.hash === "#kart") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
-/* ---------- Webkamera: nærmeste veikamera fra Statens vegvesen (åpne data, NLOD) ---------- */
+/* ---------- Webkamera: veikameraer fra Statens vegvesen (åpne data, NLOD) på et kart ----------
+   Kartet starter på stedet appen viser. Lista under følger kartet: flytt eller zoom, så vises kameraene i utsnittet. */
 const CAM_URL = "https://ogckart-sn1.atlas.vegvesen.no/ogc/features/v1/collections/datex_3_1:CctvSimple_v2/items?f=json&limit=5000";
-const CAM_KEY = "webcams.v1", CAM_MAX_KM = 150;
-let camList = null, camSel = null, camTimer = null;
+const CAM_KEY = "webcams.v2", CAM_LIST_MAX = 20;
+const LEAFLET = (location.pathname.match(/\/(brattskog|fjellvaer)\//) ? "../" : "") + "lib/leaflet/";
+let camList = null, camSel = null, camTimer = null, camMap = null, camMarks = null, camHere = null;
 async function loadCams() {
   if (camList) return camList;
   const c = store.get(CAM_KEY, null);
@@ -1850,7 +1854,7 @@ async function loadCams() {
     const l = (j.features || []).filter(f => f.geometry && f.properties && f.properties.STILL_IMAGE_URL &&
       f.properties.STATUS_STILL_IMAGE_AVAILABILITY === "videoOrImagesAvailable").map(f => {
       const p = f.properties, [lo, la] = f.geometry.coordinates;
-      return { u: p.STILL_IMAGE_URL, n: p.DESCRIPTION || "Veikamera", o: p.ORIENTATION_DESCRIPTION || "", v: p.ROAD_NUMBER || "", la, lo };
+      return { id: p.CAMERA_ID || "", u: p.STILL_IMAGE_URL, n: p.DESCRIPTION || "Veikamera", o: p.ORIENTATION_DESCRIPTION || "", v: p.ROAD_NUMBER || "", la, lo };
     });
     if (!l.length) throw new Error("tom liste");
     store.set(CAM_KEY, { t: Date.now(), l });
@@ -1860,52 +1864,96 @@ async function loadCams() {
     throw e;
   }
 }
+let leafletP = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  return leafletP = leafletP || new Promise((ok, bad) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = LEAFLET + "leaflet.css"; document.head.appendChild(css);
+    const s = document.createElement("script"); s.src = LEAFLET + "leaflet.js"; s.onload = ok;
+    s.onerror = () => { leafletP = null; bad(new Error("kartet lastet ikke")); }; document.head.appendChild(s);
+  });
+}
 function camRoad(v) { return v ? v.replace(/^E(\d)/, "E $1").replace(/^R(\d)/, "Rv. $1").replace(/^F(\d)/, "Fv. $1") : ""; }
 function camKm(k) { return k < 10 ? k.toFixed(1).replace(".", ",") + " km" : Math.round(k) + " km"; }
 function camImgSrc(c) { return c.u + (c.u.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 60000); }
-function renderCam(near) {
-  const c = camSel, b = $("camBody");
-  const dir = c.o && c.o[0] !== "(" ? "mot " + c.o : c.o;
-  b.innerHTML = `<img class="camimg" id="camImg" alt="Webkamerabilde fra ${esc(c.n)}" src="${esc(camImgSrc(c))}">
-    <div class="camcap"><b>${esc(c.n)}${dir ? " · " + esc(dir) : ""}</b>
-    <span>${camKm(c.d)} unna${c.v ? " · " + esc(camRoad(c.v)) : ""} · <span id="camAge">hentet kl. ${new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span></span></div>
-    ${near.length > 1 ? `<div class="camlist"><h3>Kameraer i nærheten</h3>` + near.map((k, i) =>
-      `<button type="button" data-i="${i}" aria-current="${k === c}"><span>${esc(k.n)}${k.o ? (k.o[0] === "(" ? " " : " · mot ") + esc(k.o) : ""}</span><span>${camKm(k.d)}</span></button>`).join("") + `</div>` : ""}`;
-  $("camImg").onerror = () => { $("camImg").replaceWith(Object.assign(document.createElement("p"), { className: "cammsg", textContent: "Bildet fra dette kameraet kom ikke fram akkurat nå. Prøv et annet kamera i lista." })); };
-  b.querySelectorAll(".camlist button").forEach(btn => btn.onclick = () => { camSel = near[+btn.dataset.i]; renderCam(near); b.scrollTop = 0; });
+function camLabel(c) { const n = +(c.id.split("_")[1] || 1); return c.n + (c.o ? " · mot " + c.o : n > 1 ? " · kamera " + n : ""); }
+function camNow() { return new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }); }
+function camDist(c) { return kmBetween(place.lat, place.lon, c.la, c.lo); }
+function selectCam(c, pan) {
+  camSel = c;
+  const d = camDist(c);
+  $("camPick").innerHTML = `<img class="camimg" id="camImg" alt="Webkamerabilde fra ${esc(c.n)}" src="${esc(camImgSrc(c))}">
+    <div class="camcap"><b>${esc(camLabel(c))}</b>
+    <span>${camKm(d)} fra ${esc(place.name)}${c.v ? " · " + esc(camRoad(c.v)) : ""} · <span id="camAge">hentet kl. ${camNow()}</span></span></div>`;
+  $("camImg").onerror = () => { $("camImg").replaceWith(Object.assign(document.createElement("p"), { className: "cammsg", textContent: "Bildet fra dette kameraet kom ikke fram akkurat nå. Velg et annet kamera." })); };
+  if (camMarks) camMarks.forEach(m => m.setStyle(m.cam.la === c.la && m.cam.lo === c.lo ? { radius: 9, fillColor: "#e8590c", color: "#fff" } : { radius: 6, fillColor: "#1c6fb8", color: "#fff" }));
+  if (pan && camMap && !camMap.getBounds().contains([c.la, c.lo])) camMap.panTo([c.la, c.lo]);
+  $("camList").querySelectorAll("button").forEach(b => b.setAttribute("aria-current", String(b.camRef === c)));
+  clearInterval(camTimer); camTimer = setInterval(refreshCamImg, 60000);
+}
+function renderCamList() {
+  if (!camMap || !camList) return;
+  const b = camMap.getBounds().pad(0.05), ctr = camMap.getCenter();
+  const inView = camList.filter(c => b.contains([c.la, c.lo]))
+    .map(c => ({ c, k: kmBetween(ctr.lat, ctr.lng, c.la, c.lo) })).sort((x, y) => x.k - y.k);
+  const el = $("camList");
+  if (!inView.length) { el.innerHTML = `<h3>Kameraer i kartet</h3><p class="cammsg">Ingen veikameraer i dette kartutsnittet. Zoom ut eller flytt kartet.</p>`; return; }
+  el.innerHTML = `<h3>Kameraer i kartet (${inView.length})${inView.length > CAM_LIST_MAX ? ` · de ${CAM_LIST_MAX} nærmeste midten` : ""}</h3>`;
+  inView.slice(0, CAM_LIST_MAX).forEach(({ c }) => {
+    const btn = document.createElement("button"); btn.type = "button"; btn.camRef = c;
+    btn.setAttribute("aria-current", String(c === camSel));
+    btn.innerHTML = `<span>${esc(camLabel(c))}</span><span>${camKm(camDist(c))}</span>`;
+    btn.onclick = () => { selectCam(c, true); $("camBody").scrollTo({ top: $("camPick").offsetTop - 12, behavior: "smooth" }); };
+    el.appendChild(btn);
+  });
 }
 function refreshCamImg() {
   const img = $("camImg"); if (!img || !camSel) return;
   img.src = camImgSrc(camSel);
-  const a = $("camAge"); if (a) a.textContent = "hentet kl. " + new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+  const a = $("camAge"); if (a) a.textContent = "hentet kl. " + camNow();
 }
 async function openCam() {
   if (!place) return;
   const p = place;
   $("camTitle").textContent = "Webkamera · " + p.name;
   $("camMore").href = `https://www.windy.com/-Webcams/webcams?${p.lat.toFixed(3)},${p.lon.toFixed(3)},10`;
-  $("camBody").innerHTML = `<p class="cammsg">Finner nærmeste webkamera …</p>`;
+  $("camBody").innerHTML = `<div class="cammap" id="camMap"></div><div id="camPick"><p class="cammsg">Finner nærmeste webkamera …</p></div><div class="camlist" id="camList"></div>`;
   $("camView").hidden = false; document.body.classList.add("noscroll");
   try { history.pushState({ cam: 1 }, "", "#kamera"); } catch {}
-  try {
-    const l = await loadCams();
-    if ($("camView").hidden) return;
-    const near = l.map(c => Object.assign({}, c, { d: kmBetween(p.lat, p.lon, c.la, c.lo) })).filter(c => c.d <= CAM_MAX_KM).sort((a, b) => a.d - b.d).slice(0, 8);
-    const seen = {}; near.forEach(c => { const k = c.n + "|" + c.o; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) c.o = (c.o ? c.o + " " : "") + "(" + seen[k] + ")"; });
-    if (!near.length) {
-      $("camBody").innerHTML = `<p class="cammsg">Fant ingen veikamera innen ${CAM_MAX_KM} km. Statens vegvesen har bare kameraer langs veiene i Norge (og noen like ved grensen). Trykk «Flere kameraer» nederst for å se andre webkameraer i området.</p>`;
-      return;
-    }
-    camSel = near[0]; renderCam(near);
-    clearInterval(camTimer); camTimer = setInterval(refreshCamImg, 60000);
-  } catch (e) {
-    $("camBody").innerHTML = `<p class="cammsg">Fikk ikke hentet lista over webkameraer (${esc(e.message)}). Sjekk nettet og prøv igjen.</p>`;
+  let l;
+  try { [l] = await Promise.all([loadCams(), loadLeaflet()]); }
+  catch (e) { if (!$("camView").hidden) $("camPick").innerHTML = `<p class="cammsg">Fikk ikke hentet webkameraene (${esc(e.message)}). Sjekk nettet og prøv igjen.</p>`; return; }
+  if ($("camView").hidden || place !== p) return;
+  camMap = L.map("camMap", { preferCanvas: true, zoomControl: true, attributionControl: true }).setView([p.lat, p.lon], 9);
+  camMap.attributionControl.setPrefix(false);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(camMap);
+  camHere = L.circleMarker([p.lat, p.lon], { radius: 7, weight: 3, color: "#fff", fillColor: "#2b8a3e", fillOpacity: 1 }).addTo(camMap).bindTooltip(p.name);
+  const seen = new Set();
+  camMarks = [];
+  l.forEach(c => {
+    const key = c.la.toFixed(5) + "," + c.lo.toFixed(5); if (seen.has(key)) return; seen.add(key);
+    const m = L.circleMarker([c.la, c.lo], { radius: 6, weight: 2, color: "#fff", fillColor: "#1c6fb8", fillOpacity: 1 }).addTo(camMap);
+    m.cam = c; m.bindTooltip(c.n); m.on("click", () => selectCam(c, false));
+    camMarks.push(m);
+  });
+  camMap.on("moveend", renderCamList);
+  const near = l.map(c => ({ c, k: camDist(c) })).sort((a, b) => a.k - b.k);
+  if (near.length) {
+    const first = near[0].c;
+    // Start med stedet og de 8 nærmeste kameraene (innen 150 km) i kartet.
+    const pts = [[p.lat, p.lon]].concat(near.slice(0, 8).filter((x, i) => i === 0 || x.k <= 150).map(x => [x.c.la, x.c.lo]));
+    camMap.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 11 });
+    selectCam(first, false);
   }
+  renderCamList();
+  setTimeout(() => camMap && camMap.invalidateSize(), 50);
 }
 function closeCam(fromPop) {
   if ($("camView").hidden) return;
   $("camView").hidden = true; document.body.classList.remove("noscroll");
-  clearInterval(camTimer); camTimer = null; $("camBody").innerHTML = "";
+  clearInterval(camTimer); camTimer = null;
+  if (camMap) { camMap.remove(); camMap = null; camMarks = null; camHere = null; }
+  $("camBody").innerHTML = "";
   if (!fromPop && location.hash === "#kamera") try { history.back(); } catch {}
 }
 $("camClose").onclick = () => closeCam(false);
@@ -1914,7 +1962,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeCam(fal
 if (location.hash === "#kamera") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
 /* ---------- Hva er nytt: vises én gang etter en oppdatering med nyheter ---------- */
-const NEWS = { build: 4, text: `<p>Ved siden av kartikonet øverst på siden er det nå en kameraknapp ${CAMIC}.</p><p>Trykk på den, så finner appen det nærmeste webkameraet og viser bildet derfra.</p>` };
+const NEWS = { build: 5, text: `<p>Ved siden av kartikonet øverst på siden er det nå en kameraknapp ${CAMIC}.</p><p>Trykk på den, så får du et kart med webkameraene rundt stedet og bildet fra det nærmeste. Flytt kartet for å se flere kameraer, og trykk på et kamera for å se bildet.</p>` };
 setTimeout(() => { // etter at PFX er satt
   const key = PFX + "newsSeen";
   if (store.get(key, 0) >= NEWS.build) return;
