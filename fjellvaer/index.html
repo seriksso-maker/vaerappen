@@ -263,6 +263,9 @@ body.noscroll { overflow: hidden; }
 .camlist button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .camlist button span:last-child { flex: none; color: var(--muted); }
 .cammsg { color: var(--muted); }
+.camdot { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #1c6fb8; margin-right: .5em; vertical-align: .05em; }
+.camdot.w { background: #7b3fb5; }
+.camcap a { color: var(--accent); font-weight: 600; }
 .cammap { height: min(42vh, 340px); min-height: 200px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; z-index: 0; }
 .cammap .leaflet-control-attribution { font-size: 10px; }
 
@@ -541,7 +544,7 @@ footer a { color: var(--accent); }
       <a href="https://en.ilmatieteenlaitos.fi/open-data" target="_blank" rel="noopener">FMI</a>, CC BY 4.0 ·
       <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (ECMWF, DWD, NOAA, Météo-France, UK Met Office, DMI), CC BY 4.0 ·
       Virkelig temperatur: Yr nå (MET Norway) og <a href="https://opendata.smhi.se/" target="_blank" rel="noopener">SMHI målestasjoner</a> ·
-      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Været som har vært: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Webkamera: Statens vegvesen (NLOD) · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
+      Stedsnavn: <a href="https://www.kartverket.no/" target="_blank" rel="noopener">Kartverket</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> (Nominatim, Photon) og <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener">BigDataCloud</a> · Høyde: Open-Meteo · Været som har vært: Open-Meteo værarkiv (ERA5, Copernicus) · Værkart: Windy.com · Webkamera: Statens vegvesen (NLOD) og Windy.com · Snødybde: NVE seNorge og SMHI · Farevarsler: Meteorologisk institutt og SMHI.</div>
     </div>
   </details>
 
@@ -564,13 +567,13 @@ footer a { color: var(--accent); }
     <div class="wxhead"><b id="camTitle">Webkamera</b><button type="button" class="wxclose" id="camClose" aria-label="Lukk webkamera">✕</button></div>
   </div>
   <div class="cambody" id="camBody"></div>
-  <div class="wxfoot"><span>Bilder fra Statens vegvesen, oppdateres hvert minutt. Kart: OpenStreetMap.</span>
+  <div class="wxfoot"><span>Kameraer fra Statens vegvesen (blå) og Windy.com (lilla). Kart: OpenStreetMap.</span>
     <a id="camMore" target="_blank" rel="noopener">Flere kameraer (Windy)</a></div>
 </div>
 
 <script>
 "use strict";
-const BUILD = 5; // øk ved hver publisering, og i version.json
+const BUILD = 6; // øk ved hver publisering, og i version.json
 const H = 3600e3;
 const SNOW_RATIO = 0.7; // cm nysnø per mm nedbør, samme som Open-Meteo bruker
 
@@ -1837,12 +1840,14 @@ window.addEventListener("popstate", () => closeWxMap(true));
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeWxMap(false); });
 if (location.hash === "#kart") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
-/* ---------- Webkamera: veikameraer fra Statens vegvesen (åpne data, NLOD) på et kart ----------
+/* ---------- Webkamera: veikameraer fra Statens vegvesen (åpne data, NLOD) og webkameraer fra Windy.com på et kart ----------
    Kartet starter på stedet appen viser. Lista under følger kartet: flytt eller zoom, så vises kameraene i utsnittet. */
 const CAM_URL = "https://ogckart-sn1.atlas.vegvesen.no/ogc/features/v1/collections/datex_3_1:CctvSimple_v2/items?f=json&limit=5000";
 const CAM_KEY = "webcams.v2", CAM_LIST_MAX = 20;
+const WINDY_KEY = "53Ds7rrOqWf85kQTsTvndxXHBRCAcxwF"; // gratis Webcams API-nøkkel (Steinar), krever at Windy nevnes som kilde
 const LEAFLET = (location.pathname.match(/\/(brattskog|fjellvaer)\//) ? "../" : "") + "lib/leaflet/";
 let camList = null, camSel = null, camTimer = null, camMap = null, camMarks = null, camHere = null;
+let windyCams = new Map(), windyDone = new Set(), windyTimer = null;
 async function loadCams() {
   if (camList) return camList;
   const c = store.get(CAM_KEY, null);
@@ -1864,6 +1869,40 @@ async function loadCams() {
     throw e;
   }
 }
+/* Windy: skianlegg, steder og private kameraer. Bildeadressene varer bare en stund, så de hentes på nytt hver gang kameravinduet åpnes. */
+const WINDY_DIR = { "north": "nord", "south": "sør", "east": "øst", "west": "vest", "north-east": "nordøst", "north-west": "nordvest", "south-east": "sørøst", "south-west": "sørvest" };
+function windyName(t) {
+  // «Trysil › South-west: Finnskogen» → navn «Finnskogen, Trysil», retning «sørvest»
+  let [a, b] = String(t || "Webkamera").split(/:\s*/, 2), dir = "";
+  const m = a.match(/^(.*?)\s*›\s*([A-Za-z-]+)$/);
+  if (m && WINDY_DIR[m[2].toLowerCase()]) { a = m[1]; dir = WINDY_DIR[m[2].toLowerCase()]; }
+  if (b) b = b.replace(/ Municipality$/, " kommune");
+  return { n: b ? (b.includes(a) ? b : b + ", " + a) : a, o: dir };
+}
+async function loadWindy(lat, lon, km) {
+  if (!WINDY_KEY) return;
+  const key = lat.toFixed(1) + "," + lon.toFixed(1) + "," + km;
+  if (windyDone.has(key)) return; windyDone.add(key);
+  try {
+    const r = await fetch(`https://api.windy.com/webcams/api/v3/webcams?nearby=${lat.toFixed(4)},${lon.toFixed(4)},${km}&limit=50&include=images,location,urls&lang=nb`,
+      { headers: { "x-windy-api-key": WINDY_KEY } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const j = await r.json();
+    let added = false;
+    (j.webcams || []).forEach(w => {
+      const loc = w.location || {}, img = w.images && w.images.current && w.images.current.preview;
+      if (w.status !== "active" || !img || loc.latitude == null || windyCams.has(w.webcamId)) return;
+      // Hopp over Vegvesen-kameraer som Windy også viser.
+      if (camList && camList.some(c => kmBetween(c.la, c.lo, loc.latitude, loc.longitude) < 0.3)) return;
+      const nm = windyName(w.title);
+      windyCams.set(w.webcamId, { id: "w" + w.webcamId, w: 1, u: img, n: nm.n, o: nm.o, v: "", la: loc.latitude, lo: loc.longitude,
+        link: (w.urls && w.urls.detail) || `https://www.windy.com/webcams/${w.webcamId}`, ts: w.lastUpdatedOn || "" });
+      added = true;
+    });
+    if (added && camMap) { addCamMarks([...windyCams.values()]); renderCamList(); }
+  } catch { windyDone.delete(key); }
+}
+function allCams() { return (camList || []).concat([...windyCams.values()]); }
 let leafletP = null;
 function loadLeaflet() {
   if (window.L) return Promise.resolve();
@@ -1875,37 +1914,63 @@ function loadLeaflet() {
 }
 function camRoad(v) { return v ? v.replace(/^E(\d)/, "E $1").replace(/^R(\d)/, "Rv. $1").replace(/^F(\d)/, "Fv. $1") : ""; }
 function camKm(k) { return k < 10 ? k.toFixed(1).replace(".", ",") + " km" : Math.round(k) + " km"; }
-function camImgSrc(c) { return c.u + (c.u.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 60000); }
-function camLabel(c) { const n = +(c.id.split("_")[1] || 1); return c.n + (c.o ? " · mot " + c.o : n > 1 ? " · kamera " + n : ""); }
+function camImgSrc(c) { return c.w ? c.u : c.u + (c.u.includes("?") ? "&" : "?") + "t=" + Math.floor(Date.now() / 60000); }
+function camLabel(c) {
+  if (c.w) return c.n + (c.o ? " · mot " + c.o : "");
+  const n = +(c.id.split("_")[1] || 1); return c.n + (c.o ? " · mot " + c.o : n > 1 ? " · kamera " + n : "");
+}
 function camNow() { return new Date().toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }); }
 function camDist(c) { return kmBetween(place.lat, place.lon, c.la, c.lo); }
+const CAM_COL = { v: "#1c6fb8", w: "#7b3fb5", sel: "#e8590c" };
+function camStyle(m) { const on = camSel && m.cam.la === camSel.la && m.cam.lo === camSel.lo; return on ? { radius: 9, fillColor: CAM_COL.sel } : { radius: 6, fillColor: m.cam.w ? CAM_COL.w : CAM_COL.v }; }
+function addCamMarks(list) {
+  const seen = new Set(camMarks.map(m => m.key));
+  list.forEach(c => {
+    const key = c.la.toFixed(5) + "," + c.lo.toFixed(5); if (seen.has(key)) return; seen.add(key);
+    const m = L.circleMarker([c.la, c.lo], { radius: 6, weight: 2, color: "#fff", fillColor: c.w ? CAM_COL.w : CAM_COL.v, fillOpacity: 1 }).addTo(camMap);
+    m.cam = c; m.key = key; m.bindTooltip(c.n); m.on("click", () => selectCam(c, false));
+    camMarks.push(m);
+  });
+}
 function selectCam(c, pan) {
   camSel = c;
   const d = camDist(c);
+  const when = c.w && c.ts ? "bilde fra kl. " + new Date(c.ts).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" }) : "hentet kl. " + camNow();
   $("camPick").innerHTML = `<img class="camimg" id="camImg" alt="Webkamerabilde fra ${esc(c.n)}" src="${esc(camImgSrc(c))}">
     <div class="camcap"><b>${esc(camLabel(c))}</b>
-    <span>${camKm(d)} fra ${esc(place.name)}${c.v ? " · " + esc(camRoad(c.v)) : ""} · <span id="camAge">hentet kl. ${camNow()}</span></span></div>`;
+    <span>${camKm(d)} fra ${esc(place.name)}${c.v ? " · " + esc(camRoad(c.v)) : ""} · <span id="camAge">${when}</span></span>
+    <span>${c.w ? `Kamera via <a href="${esc(c.link)}" target="_blank" rel="noopener">Windy.com</a> · <a href="${esc(c.link)}" target="_blank" rel="noopener">større bilde og tidsforløp</a>` : "Veikamera fra Statens vegvesen"}</span></div>`;
   $("camImg").onerror = () => { $("camImg").replaceWith(Object.assign(document.createElement("p"), { className: "cammsg", textContent: "Bildet fra dette kameraet kom ikke fram akkurat nå. Velg et annet kamera." })); };
-  if (camMarks) camMarks.forEach(m => m.setStyle(m.cam.la === c.la && m.cam.lo === c.lo ? { radius: 9, fillColor: "#e8590c", color: "#fff" } : { radius: 6, fillColor: "#1c6fb8", color: "#fff" }));
+  if (camMarks) camMarks.forEach(m => m.setStyle(camStyle(m)));
   if (pan && camMap && !camMap.getBounds().contains([c.la, c.lo])) camMap.panTo([c.la, c.lo]);
   $("camList").querySelectorAll("button").forEach(b => b.setAttribute("aria-current", String(b.camRef === c)));
-  clearInterval(camTimer); camTimer = setInterval(refreshCamImg, 60000);
+  clearInterval(camTimer); if (!c.w) camTimer = setInterval(refreshCamImg, 60000);
 }
 function renderCamList() {
   if (!camMap || !camList) return;
-  const b = camMap.getBounds().pad(0.05), ctr = camMap.getCenter();
-  const inView = camList.filter(c => b.contains([c.la, c.lo]))
-    .map(c => ({ c, k: kmBetween(ctr.lat, ctr.lng, c.la, c.lo) })).sort((x, y) => x.k - y.k);
+  const b = camMap.getBounds().pad(0.05);
+  const inView = allCams().filter(c => b.contains([c.la, c.lo]))
+    .map(c => ({ c, k: camDist(c) })).sort((x, y) => x.k - y.k);
   const el = $("camList");
-  if (!inView.length) { el.innerHTML = `<h3>Kameraer i kartet</h3><p class="cammsg">Ingen veikameraer i dette kartutsnittet. Zoom ut eller flytt kartet.</p>`; return; }
-  el.innerHTML = `<h3>Kameraer i kartet (${inView.length})${inView.length > CAM_LIST_MAX ? ` · de ${CAM_LIST_MAX} nærmeste midten` : ""}</h3>`;
+  if (!inView.length) { el.innerHTML = `<h3>Kameraer i kartet</h3><p class="cammsg">Ingen webkameraer i dette kartutsnittet. Zoom ut eller flytt kartet.</p>`; return; }
+  el.innerHTML = `<h3>Kameraer i kartet (${inView.length})${inView.length > CAM_LIST_MAX ? ` · de ${CAM_LIST_MAX} nærmeste` : ""}</h3>`;
   inView.slice(0, CAM_LIST_MAX).forEach(({ c }) => {
     const btn = document.createElement("button"); btn.type = "button"; btn.camRef = c;
     btn.setAttribute("aria-current", String(c === camSel));
-    btn.innerHTML = `<span>${esc(camLabel(c))}</span><span>${camKm(camDist(c))}</span>`;
+    btn.innerHTML = `<span><i class="camdot${c.w ? " w" : ""}"></i>${esc(camLabel(c))}</span><span>${camKm(camDist(c))}</span>`;
     btn.onclick = () => { selectCam(c, true); $("camBody").scrollTo({ top: $("camPick").offsetTop - 12, behavior: "smooth" }); };
     el.appendChild(btn);
   });
+}
+function onCamMove() {
+  renderCamList();
+  clearTimeout(windyTimer);
+  windyTimer = setTimeout(() => {
+    if (!camMap) return;
+    const c = camMap.getCenter(), b = camMap.getBounds();
+    const km = Math.min(250, Math.max(10, Math.ceil(kmBetween(c.lat, c.lng, b.getNorth(), b.getEast()))));
+    loadWindy(c.lat, c.lng, km);
+  }, 500);
 }
 function refreshCamImg() {
   const img = $("camImg"); if (!img || !camSel) return;
@@ -1920,38 +1985,34 @@ async function openCam() {
   $("camBody").innerHTML = `<div class="cammap" id="camMap"></div><div id="camPick"><p class="cammsg">Finner nærmeste webkamera …</p></div><div class="camlist" id="camList"></div>`;
   $("camView").hidden = false; document.body.classList.add("noscroll");
   try { history.pushState({ cam: 1 }, "", "#kamera"); } catch {}
+  windyCams = new Map(); windyDone = new Set(); // ferske bildeadresser fra Windy hver gang
   let l;
   try { [l] = await Promise.all([loadCams(), loadLeaflet()]); }
   catch (e) { if (!$("camView").hidden) $("camPick").innerHTML = `<p class="cammsg">Fikk ikke hentet webkameraene (${esc(e.message)}). Sjekk nettet og prøv igjen.</p>`; return; }
+  if ($("camView").hidden || place !== p) return;
+  await Promise.race([loadWindy(p.lat, p.lon, 50), new Promise(r => setTimeout(r, 2500))]);
   if ($("camView").hidden || place !== p) return;
   camMap = L.map("camMap", { preferCanvas: true, zoomControl: true, attributionControl: true }).setView([p.lat, p.lon], 9);
   camMap.attributionControl.setPrefix(false);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(camMap);
   camHere = L.circleMarker([p.lat, p.lon], { radius: 7, weight: 3, color: "#fff", fillColor: "#2b8a3e", fillOpacity: 1 }).addTo(camMap).bindTooltip(p.name);
-  const seen = new Set();
   camMarks = [];
-  l.forEach(c => {
-    const key = c.la.toFixed(5) + "," + c.lo.toFixed(5); if (seen.has(key)) return; seen.add(key);
-    const m = L.circleMarker([c.la, c.lo], { radius: 6, weight: 2, color: "#fff", fillColor: "#1c6fb8", fillOpacity: 1 }).addTo(camMap);
-    m.cam = c; m.bindTooltip(c.n); m.on("click", () => selectCam(c, false));
-    camMarks.push(m);
-  });
-  camMap.on("moveend", renderCamList);
-  const near = l.map(c => ({ c, k: camDist(c) })).sort((a, b) => a.k - b.k);
+  addCamMarks(allCams());
+  const near = allCams().map(c => ({ c, k: camDist(c) })).sort((a, b) => a.k - b.k);
   if (near.length) {
-    const first = near[0].c;
     // Start med stedet og de 8 nærmeste kameraene (innen 150 km) i kartet.
     const pts = [[p.lat, p.lon]].concat(near.slice(0, 8).filter((x, i) => i === 0 || x.k <= 150).map(x => [x.c.la, x.c.lo]));
     camMap.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 11 });
-    selectCam(first, false);
+    selectCam(near[0].c, false);
   }
+  camMap.on("moveend", onCamMove);
   renderCamList();
-  setTimeout(() => camMap && camMap.invalidateSize(), 50);
+  setTimeout(() => { if (camMap) { camMap.invalidateSize(); onCamMove(); } }, 50);
 }
 function closeCam(fromPop) {
   if ($("camView").hidden) return;
   $("camView").hidden = true; document.body.classList.remove("noscroll");
-  clearInterval(camTimer); camTimer = null;
+  clearInterval(camTimer); camTimer = null; clearTimeout(windyTimer);
   if (camMap) { camMap.remove(); camMap = null; camMarks = null; camHere = null; }
   $("camBody").innerHTML = "";
   if (!fromPop && location.hash === "#kamera") try { history.back(); } catch {}
@@ -1962,7 +2023,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeCam(fal
 if (location.hash === "#kamera") try { history.replaceState(null, "", location.pathname + location.search); } catch {}
 
 /* ---------- Hva er nytt: vises én gang etter en oppdatering med nyheter ---------- */
-const NEWS = { build: 5, text: `<p>Ved siden av kartikonet øverst på siden er det nå en kameraknapp ${CAMIC}.</p><p>Trykk på den, så får du et kart med webkameraene rundt stedet og bildet fra det nærmeste. Flytt kartet for å se flere kameraer, og trykk på et kamera for å se bildet.</p>` };
+const NEWS = { build: 5, text: `<p>Ved siden av kartikonet øverst på siden er det nå en kameraknapp ${CAMIC}.</p><p>Trykk på den, så får du et kart med webkameraene rundt stedet og bildet fra det nærmeste. Her er både veikameraer og kameraer fra skianlegg og steder (via Windy). Flytt kartet for å se flere, og trykk på et kamera for å se bildet.</p>` };
 setTimeout(() => { // etter at PFX er satt
   const key = PFX + "newsSeen";
   if (store.get(key, 0) >= NEWS.build) return;
